@@ -34,6 +34,7 @@ Nothing merges to `main` or touches the production database without Brian's go-a
   - Each title is matched to TMDb by searching the title and year, and the results are cached like Letterboxd's are. Titles with no confident match are skipped.
   - The parsing is pure, with a unit test against a saved copy of the page.
   - It joins the same pool logic as Trakt and Letterboxd, and it can be turned off with `SITE_WATCHLIST_ENABLED=false`.
+  - To try it without Anwesh, `SITE_WATCHLIST_TEST_USER_IDS` (comma-separated PickFlick user ids) gives test accounts the list too. It's ignored when `VERCEL_ENV=production`, so it only works locally and on preview deploys.
 - **Cast** (item 4)
   - TMDb requests add `credits` to `append_to_response`. `Title` gets `cast: string[]`, the first 5 names in billing order.
   - The sheet shows a "Starring" line under the tagline. Titles cached before this change have no cast, so they show no line until they're fetched again.
@@ -70,6 +71,6 @@ All requests but Rotten Tomatoes (cut) are on `feat/flick-requests`, one commit 
 
 ### Not done or not verified
 
-- Anwesh's own screens (settings row, the "Watch desk" choice in the picker) weren't seen, since only his account has them.
+- Anwesh's screens were seen through a test account (Brian's, via `SITE_WATCHLIST_TEST_USER_IDS` on a throwaway Neon branch, since deleted): the "Anwesh's watch desk" row in settings, the "Watch desk" chip in the session's watchlist picker, and a 19-film session built from it alone, every title matched correctly. Not yet seen with Anwesh himself in a session, where the chip shows under his name.
 - No real two-phone session: the second member was simulated in the database.
 - Nothing is merged to `main` or pushed.
