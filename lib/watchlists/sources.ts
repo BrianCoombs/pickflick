@@ -12,7 +12,7 @@ import { hasSiteWatchlist, SITE_WATCHLIST } from "./site-config"
 import { needsRefresh } from "./tokens"
 import { refreshTraktToken } from "./trakt"
 
-// "site" is Anwesh's own page: never stored, added for his account only
+// "site" is Anwesh and Diya's page: never stored, added for their accounts only
 export type SourceType = "trakt" | "letterboxd" | "site"
 
 export interface LinkedSource {
@@ -34,7 +34,7 @@ function toLinked(row: SelectUserMovieSource): LinkedSource {
   }
 }
 
-// Anwesh's site, for the one account that has it
+// Anwesh and Diya's site, for the accounts that have it
 function siteSourcesFor(userIds: string[]): LinkedSource[] {
   return userIds.filter(hasSiteWatchlist).map(userId => ({
     userId,
