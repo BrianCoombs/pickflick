@@ -15,6 +15,7 @@ import {
 import { allowedSourceTypes } from "../titles/sources"
 import type { MediaType } from "../titles/title"
 import { getLetterboxdWatchlistTmdbIds, letterboxdEnabled } from "./letterboxd"
+import { withTimeout } from "./lookup"
 import { getSiteWatchlistTmdbIds } from "./site"
 import { getSourcesForUsers, getValidTraktToken } from "./sources"
 import { getTraktWatchlistTmdbIds } from "./trakt"
@@ -22,25 +23,24 @@ import { getTraktWatchlistTmdbIds } from "./trakt"
 const POOL_SIZE = 50
 const SOURCE_TIME_BUDGET_MS = 20_000
 
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  return Promise.race([
-    promise,
-    new Promise<T>((_, reject) =>
-      setTimeout(() => reject(new Error("Timed out")), ms)
-    )
-  ])
-}
-
 export interface WatchlistPoolOptions {
   mediaType?: MediaType
-  // Ids already in the pool ("Add 50 more"); dropped before the shuffle/cap
+  // Ids already in the pool ("Add 50 more") or already watched; dropped
+  // before the shuffle/cap
   exclude?: number[]
+  // How many to return. Infinity returns every id, shuffled, for screening
+  // against filters
+  size?: number
 }
 
 export async function buildPoolFromWatchlists(
   sources: WatchlistSourceRef[],
   redirectUri: string,
-  { mediaType = "movie", exclude = [] }: WatchlistPoolOptions = {}
+  {
+    mediaType = "movie",
+    exclude = [],
+    size = POOL_SIZE
+  }: WatchlistPoolOptions = {}
 ): Promise<{ movieIds: number[]; failed: WatchlistSourceRef[] }> {
   // LETTERBOXD_ENABLED=false keeps Letterboxd out of pools, not just the UI
   const allowed = allowedSourceTypes(mediaType, {
@@ -86,5 +86,5 @@ export async function buildPoolFromWatchlists(
     })
   )
 
-  return combineWatchlistResults(results, POOL_SIZE, exclude)
+  return combineWatchlistResults(results, size, exclude)
 }

@@ -135,3 +135,22 @@ export const matchHistory = pgTable(
     uniqueSessionMovie: unique().on(table.sessionId, table.movieId)
   })
 ).enableRLS()
+
+// Titles a person has marked "Seen it" in PickFlick (swiping up on a card, or
+// the Seen it button). With "Skip what I've seen" on in their profile, or a
+// session's "Skip what we've seen", these never reach their sessions' pools.
+export const watchedTitles = pgTable(
+  "watched_titles",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: varchar("user_id", { length: 255 }).notNull(),
+    mediaType: varchar("media_type", { length: 10 })
+      .$type<MediaType>()
+      .notNull(),
+    tmdbId: integer("tmdb_id").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull()
+  },
+  table => ({
+    uniqueWatched: unique().on(table.userId, table.mediaType, table.tmdbId)
+  })
+).enableRLS()

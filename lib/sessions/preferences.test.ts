@@ -215,3 +215,79 @@ test("describes watchlist preferences", () => {
     ["From watchlists", "1 list"]
   )
 })
+
+test("watchlist filters are kept only when something is set", () => {
+  assert.deepEqual(
+    normalizePreferences(
+      {
+        mode: "watchlists",
+        sources: [{ userId: "u1", sourceType: "trakt" }],
+        filters: { genres: [35, 28], minRating: 6.5, providers: ["nope"] }
+      },
+      "tv"
+    ),
+    {
+      mode: "watchlists",
+      sources: [{ userId: "u1", sourceType: "trakt" }],
+      filters: { genres: [35], minRating: 6, providers: [] }
+    }
+  )
+  assert.deepEqual(
+    normalizePreferences(
+      {
+        mode: "watchlists",
+        sources: [],
+        filters: { genres: [], minRating: 0, providers: [] }
+      },
+      "movie"
+    ),
+    { mode: "watchlists", sources: [] }
+  )
+})
+
+test("watchlist filters without a rating mean any rating", () => {
+  const p = normalizePreferences(
+    { mode: "watchlists", sources: [], filters: { genres: [35] } },
+    "movie"
+  )
+  assert.equal(p.mode === "watchlists" && p.filters?.minRating, 0)
+})
+
+test("hideWatched is kept only when true", () => {
+  assert.equal(
+    normalizePreferences({ hideWatched: true }, "movie").hideWatched,
+    true
+  )
+  assert.equal(
+    normalizePreferences({ hideWatched: "yes" }, "movie").hideWatched,
+    undefined
+  )
+  assert.equal(
+    normalizePreferences(
+      { mode: "watchlists", sources: [], hideWatched: true },
+      "movie"
+    ).hideWatched,
+    true
+  )
+})
+
+test("describes watchlist filters and skipping what's seen", () => {
+  assert.deepEqual(
+    describePreferences(
+      {
+        mode: "watchlists",
+        sources: [{ userId: "u1", sourceType: "trakt" }],
+        filters: { genres: [35], minRating: 7, providers: [] },
+        hideWatched: true
+      },
+      "movie"
+    ),
+    [
+      "From watchlists",
+      "1 list",
+      "Comedy",
+      "7+ rating",
+      "Skipping what you've seen"
+    ]
+  )
+})

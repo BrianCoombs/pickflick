@@ -19,7 +19,7 @@ const MATCH_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000
 // The retry for short pools drops the vote floor to this
 const MIN_VOTE_FLOOR = 50
 
-async function readCache<T>(
+export async function readCache<T>(
   key: string,
   ttlMs = CACHE_TTL_MS
 ): Promise<T | null> {
@@ -41,7 +41,7 @@ async function readCache<T>(
   }
 }
 
-async function writeCache(key: string, data: unknown): Promise<void> {
+export async function writeCache(key: string, data: unknown): Promise<void> {
   try {
     await db
       .insert(cachedMovies)

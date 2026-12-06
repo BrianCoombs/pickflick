@@ -12,12 +12,13 @@ export interface KeyPress {
 
 const FORM_TAGS = new Set(["INPUT", "TEXTAREA", "SELECT"])
 
-// Which way an arrow key should swipe, or null when the key belongs to
-// something else: a form field, an open dialog, a held key or a shortcut
+// Which way an arrow key should swipe (up is "Seen it"), or null when the key
+// belongs to something else: a form field, an open dialog, a held key or a
+// shortcut
 export function swipeKeyDirection(
   press: KeyPress,
   dialogOpen: boolean
-): "left" | "right" | null {
+): "left" | "right" | "up" | null {
   if (
     dialogOpen ||
     press.repeat ||
@@ -33,5 +34,6 @@ export function swipeKeyDirection(
   }
   if (press.key === "ArrowLeft") return "left"
   if (press.key === "ArrowRight") return "right"
+  if (press.key === "ArrowUp") return "up"
   return null
 }

@@ -17,3 +17,19 @@ export function swipeDecision(
     Math.abs(offsetX) >= FLICK_MIN_DISTANCE
   return flicked ? direction : null
 }
+
+const UP_DISTANCE_SHARE = 0.25 // of card height
+
+// Whether a released drag went up far or fast enough to mean "Seen it". Only
+// a mostly-upward drag counts, so a sideways swipe that drifts up stays a
+// pass or a rent.
+export function swipeUpDecision(
+  offsetX: number,
+  offsetY: number,
+  velocityY: number,
+  height: number
+): boolean {
+  if (offsetY >= 0 || Math.abs(offsetY) <= Math.abs(offsetX)) return false
+  if (-offsetY >= height * UP_DISTANCE_SHARE) return true
+  return velocityY <= -FLICK_VELOCITY && -offsetY >= FLICK_MIN_DISTANCE
+}

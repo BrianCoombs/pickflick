@@ -1,7 +1,7 @@
 /*
 <ai_context>
 Reads Anwesh's "Want to Watch" shelf from his site and turns it into TMDb
-movie ids. The page has no ids, so each film is matched by title and year
+movie ids, and his "All Time Favorites" as the films he's seen. The page has no ids, so each film is matched by title and year
 (lib/api/movie-service findMovieId, cached for 30 days).
 </ai_context>
 */
@@ -9,20 +9,25 @@ movie ids. The page has no ids, so each film is matched by title and year
 import { findMovieId } from "@/lib/api/movie-service"
 import { lookupAll } from "./lookup"
 import { SITE_WATCHLIST } from "./site-config"
-import { parseWantToWatch } from "./site-parse"
+import { parseFavorites, parseWantToWatch } from "./site-parse"
+import { watchedNameKey, type WatchedSet } from "./watched-match"
 
 const REQUEST_TIMEOUT_MS = 8_000
 const SEARCH_CONCURRENCY = 5
 
-export async function getSiteWatchlistTmdbIds(
-  deadline: number
-): Promise<number[]> {
+async function fetchSitePage(): Promise<string> {
   const res = await fetch(SITE_WATCHLIST.url, {
     cache: "no-store",
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
   })
   if (!res.ok) throw new Error(`Watch desk answered ${res.status}`)
-  const films = parseWantToWatch(await res.text())
+  return res.text()
+}
+
+export async function getSiteWatchlistTmdbIds(
+  deadline: number
+): Promise<number[]> {
+  const films = parseWantToWatch(await fetchSitePage())
   if (films.length === 0) throw new Error("Watch desk shelf not found")
 
   const keys = films.map(f => `${f.title}|${f.year ?? ""}`)
@@ -40,4 +45,12 @@ export async function getSiteWatchlistTmdbIds(
   return keys
     .map(key => results.get(key))
     .filter((id): id is number => typeof id === "number")
+}
+
+// The films on "All Time Favorites", the nearest thing the site has to a
+// watched list. Matched to titles by name and year, so no TMDb lookups.
+export async function getSiteWatched(): Promise<WatchedSet> {
+  const films = parseFavorites(await fetchSitePage())
+  if (films.length === 0) throw new Error("Watch desk favorites not found")
+  return { ids: [], names: films.map(f => watchedNameKey(f.title, f.year)) }
 }

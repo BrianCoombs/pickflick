@@ -2,7 +2,9 @@
 // films he and Diya want to watch under "Want to Watch", in
 // <section id="movie-watchlist">. Each film is an <article> with a poster
 // (/posters/watchlist-spotlight_2015.jpg) and an <h4> title, sometimes with
-// "(2015)" on the end. Pure parsing, so it's tested against a saved page.
+// "(2015)" on the end. Films they've seen are under "All Time Favorites", in
+// <section id="favorites">: an <h3> title and a <p class="poster-card-year">.
+// Pure parsing, so it's tested against a saved page.
 
 export interface SiteFilm {
   title: string
@@ -34,10 +36,10 @@ function decode(text: string): string {
   )
 }
 
-// The shelf runs from its <section id="movie-watchlist"> to the next
-// top-level section heading (<h2>) or the end of the page
-function shelfHtml(html: string): string {
-  const start = html.search(/<section[^>]*id="movie-watchlist"/)
+// A shelf runs from its <section id="..."> to the next top-level section
+// heading (<h2>) or the end of the page
+function shelfHtml(html: string, id: string): string {
+  const start = html.search(new RegExp(`<section[^>]*id="${id}"`))
   if (start === -1) return ""
   const rest = html.slice(start)
   const heading = rest.indexOf("</h2>")
@@ -45,20 +47,23 @@ function shelfHtml(html: string): string {
   return next === -1 ? rest : rest.slice(0, next)
 }
 
-export function parseWantToWatch(html: string): SiteFilm[] {
+function parseShelf(html: string, id: string): SiteFilm[] {
   const films: SiteFilm[] = []
   const seen = new Set<string>()
-  for (const [, article] of shelfHtml(html).matchAll(
+  for (const [, article] of shelfHtml(html, id).matchAll(
     /<article\b[^>]*>([\s\S]*?)<\/article>/g
   )) {
-    const heading = /<h4[^>]*>([\s\S]*?)<\/h4>/.exec(article)
+    const heading = /<h[34][^>]*>([\s\S]*?)<\/h[34]>/.exec(article)
     if (!heading) continue
     let title = decode(heading[1].replace(/<[^>]+>/g, "")).trim()
     let year: number | null = null
     const inTitle = /\s*\((\d{4})\)$/.exec(title)
+    const inYearLine = /class="poster-card-year"[^>]*>\s*(\d{4})/.exec(article)
     if (inTitle) {
       year = Number(inTitle[1])
       title = title.slice(0, inTitle.index).trim()
+    } else if (inYearLine) {
+      year = Number(inYearLine[1])
     } else {
       const src = /<img[^>]*src="([^"]+)"/.exec(article)?.[1] ?? ""
       const inFile = /_(\d{4})\.[a-z]+$/i.exec(src)
@@ -70,6 +75,15 @@ export function parseWantToWatch(html: string): SiteFilm[] {
     films.push({ title, year })
   }
   return films
+}
+
+export function parseWantToWatch(html: string): SiteFilm[] {
+  return parseShelf(html, "movie-watchlist")
+}
+
+// "All Time Favorites": the films Anwesh has seen and loved
+export function parseFavorites(html: string): SiteFilm[] {
+  return parseShelf(html, "favorites")
 }
 
 export interface SearchResult {

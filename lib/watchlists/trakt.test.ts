@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { test } from "node:test"
 import {
   extractTraktTmdbIds,
+  getTraktWatchedTmdbIds,
   getTraktWatchlistTmdbIds,
   traktHeaders,
   traktWatchlistPath
@@ -125,6 +126,39 @@ test("stops at a sane number of pages for a huge watchlist", async () => {
     const ids = await getTraktWatchlistTmdbIds("t", "tv")
     assert.ok(fake.calls.length <= 20)
     assert.equal(ids.length, fake.calls.length * 250)
+  } finally {
+    fake.restore()
+  }
+})
+
+test("watched history items have no type field and still count", () => {
+  const items = [
+    { plays: 2, movie: { title: "Heat", ids: { tmdb: 949 } } },
+    { plays: 1, movie: { title: "Unknown", ids: { tmdb: null } } }
+  ]
+  assert.deepEqual(extractTraktTmdbIds(items, "movie"), [949])
+})
+
+// Watched history pages like the watchlist (checked against api.trakt.tv on
+// 2026-12-06: 100 per page by default, so a 108-film history lost 8)
+test("reads every page of the watched history", async () => {
+  const fake = fakeTrakt("movie", 300)
+  try {
+    const ids = await getTraktWatchedTmdbIds("t", "movie")
+    assert.equal(ids.length, 300)
+    assert.ok(fake.calls.every(c => c.startsWith("/sync/watched/movies?")))
+    assert.equal(fake.calls.length, 2)
+  } finally {
+    fake.restore()
+  }
+})
+
+test("watched shows skip the per-episode detail", async () => {
+  const fake = fakeTrakt("show", 3)
+  try {
+    assert.deepEqual(await getTraktWatchedTmdbIds("t", "tv"), [1, 2, 3])
+    assert.ok(fake.calls[0].startsWith("/sync/watched/shows?"))
+    assert.ok(fake.calls[0].includes("extended=noseasons"))
   } finally {
     fake.restore()
   }

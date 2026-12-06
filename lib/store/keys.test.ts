@@ -15,10 +15,11 @@ const press = (key: string, extra: Record<string, unknown> = {}) => ({
   ...extra
 })
 
-test("left and right arrows swipe", () => {
+test("left, right and up arrows swipe", () => {
   assert.equal(swipeKeyDirection(press("ArrowLeft"), false), "left")
   assert.equal(swipeKeyDirection(press("ArrowRight"), false), "right")
-  assert.equal(swipeKeyDirection(press("ArrowUp"), false), null)
+  assert.equal(swipeKeyDirection(press("ArrowUp"), false), "up")
+  assert.equal(swipeKeyDirection(press("ArrowDown"), false), null)
 })
 
 test("arrows typed into a form field or with a dialog open don't swipe", () => {
