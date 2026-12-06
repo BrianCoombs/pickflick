@@ -23,6 +23,9 @@ const title = (overrides: Partial<Title> = {}): Title => ({
   episodes: null,
   tagline: null,
   trailerUrl: null,
+  cast: [],
+  imdbId: null,
+  rtScore: null,
   providers: [],
   ...overrides
 })

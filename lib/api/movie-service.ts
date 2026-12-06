@@ -55,7 +55,8 @@ export async function getEnrichedTitle(
 ): Promise<Title> {
   const key = titleCacheKey(mediaType, id)
   const cached = await readCache<Title>(key)
-  if (cached && cached.key === key) return cached
+  // Entries saved before cast was added are fetched again once
+  if (cached && cached.key === key && Array.isArray(cached.cast)) return cached
 
   const title = await new TMDbAPI().getTitle(mediaType, id)
   await writeCache(key, title)

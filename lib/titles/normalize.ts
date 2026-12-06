@@ -34,7 +34,16 @@ export interface RawVideos {
   results?: Maybe<readonly RawVideo[]>
 }
 
-interface RawDetails {
+export interface RawCredits {
+  cast?: Maybe<readonly { name?: Maybe<string>; order?: Maybe<number> }[]>
+}
+
+interface RawIds {
+  imdb_id?: Maybe<string>
+  external_ids?: Maybe<{ imdb_id?: Maybe<string> }>
+}
+
+interface RawDetails extends RawIds {
   id: number
   overview?: Maybe<string>
   poster_path?: Maybe<string>
@@ -45,6 +54,7 @@ interface RawDetails {
   tagline?: Maybe<string>
   videos?: Maybe<RawVideos>
   "watch/providers"?: Maybe<RawWatchProviders>
+  credits?: Maybe<RawCredits>
 }
 
 export interface RawMovieDetails extends RawDetails {
@@ -126,6 +136,26 @@ export function trailerFrom(videos: Maybe<RawVideos>): string | null {
   return trailer ? `https://www.youtube.com/watch?v=${trailer.key}` : null
 }
 
+const CAST_SIZE = 5
+
+// Top-billed cast names, in billing order
+export function castFrom(credits: Maybe<RawCredits>): string[] {
+  return (credits?.cast ?? [])
+    .flatMap((c, index) => {
+      const name = text(c?.name)
+      return name ? [{ name, order: c?.order ?? Infinity, index }] : []
+    })
+    .sort((a, b) => a.order - b.order || a.index - b.index)
+    .slice(0, CAST_SIZE)
+    .map(c => c.name)
+}
+
+// "tt0133093". TV only has it in external_ids; movies have both
+export function imdbIdFrom(d: RawIds): string | null {
+  const id = text(d.external_ids?.imdb_id) ?? text(d.imdb_id)
+  return id && /^tt\d+$/.test(id) ? id : null
+}
+
 function shared(mediaType: MediaType, d: RawDetails, region: string) {
   return {
     mediaType,
@@ -139,7 +169,11 @@ function shared(mediaType: MediaType, d: RawDetails, region: string) {
     voteCount: count(d.vote_count) ?? 0,
     tagline: text(d.tagline),
     trailerUrl: trailerFrom(d.videos),
-    providers: providersFrom(d["watch/providers"], region)
+    providers: providersFrom(d["watch/providers"], region),
+    cast: castFrom(d.credits),
+    imdbId: imdbIdFrom(d),
+    // Filled in by lib/api/movie-service from OMDb, cached separately
+    rtScore: null
   }
 }
 

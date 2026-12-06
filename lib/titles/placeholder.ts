@@ -22,7 +22,10 @@ export function placeholderTitle(mediaType: MediaType, id: number): Title {
     episodes: null,
     tagline: null,
     trailerUrl: null,
-    providers: []
+    providers: [],
+    cast: [],
+    imdbId: null,
+    rtScore: null
   }
 }
 
