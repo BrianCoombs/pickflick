@@ -20,17 +20,32 @@ import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 import { authClient } from "@/lib/auth/client"
 import Link from "next/link"
-import { useActionState } from "react"
+import { useSearchParams } from "next/navigation"
+import { Suspense, useActionState } from "react"
+import { safeNextPath } from "@/lib/auth/next-path"
 import { loginAction } from "./actions"
 
-function signInWithGoogle() {
+function signInWithGoogle(next: string) {
   authClient.signIn.social({
     provider: "google",
-    callbackURL: `${window.location.origin}/sessions`
+    callbackURL: `${window.location.origin}${next}`
   })
 }
 
+// useSearchParams needs a Suspense boundary for the static build
 export default function LoginPage() {
+  return (
+    <Suspense>
+      <LoginPageForm />
+    </Suspense>
+  )
+}
+
+function LoginPageForm() {
+  const next = safeNextPath(useSearchParams().get("next"))
+  const nextQuery =
+    next === "/sessions" ? "" : `?next=${encodeURIComponent(next)}`
+
   const [state, formAction, isPending] = useActionState(
     async (_prev: { error: string } | null, formData: FormData) => {
       const result = await loginAction(formData)
@@ -51,7 +66,7 @@ export default function LoginPage() {
           type="button"
           variant="outline"
           className="w-full"
-          onClick={signInWithGoogle}
+          onClick={() => signInWithGoogle(next)}
         >
           <svg className="mr-2 size-4" viewBox="0 0 24 24">
             <path
@@ -82,6 +97,7 @@ export default function LoginPage() {
       </CardContent>
 
       <form action={formAction}>
+        <input type="hidden" name="next" value={next} />
         <CardContent className="space-y-4 pt-0">
           {state?.error && (
             <p className="text-destructive text-sm">{state.error}</p>
@@ -111,7 +127,10 @@ export default function LoginPage() {
 
           <p className="text-sm text-neutral-600">
             Don&apos;t have an account?{" "}
-            <Link href="/signup" className="text-store-red-ink underline">
+            <Link
+              href={`/signup${nextQuery}`}
+              className="text-store-red-ink underline"
+            >
               Sign up
             </Link>
           </p>

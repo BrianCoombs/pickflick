@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 import { auth } from "@/lib/auth/server"
+import { safeNextPath } from "@/lib/auth/next-path"
 
 export async function loginAction(formData: FormData) {
   const { error } = await auth.signIn.email({
@@ -15,7 +16,7 @@ export async function loginAction(formData: FormData) {
   }
 
   revalidatePath("/", "layout")
-  redirect("/sessions")
+  redirect(safeNextPath(formData.get("next")))
 }
 
 export async function signupAction(formData: FormData) {
@@ -33,7 +34,7 @@ export async function signupAction(formData: FormData) {
   }
 
   revalidatePath("/", "layout")
-  redirect("/sessions")
+  redirect(safeNextPath(formData.get("next")))
 }
 
 export async function signOutAction() {
