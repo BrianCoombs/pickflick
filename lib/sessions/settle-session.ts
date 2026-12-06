@@ -66,6 +66,16 @@ export async function completeSession(
   })
 }
 
+// Titles this session has already matched (match_history). After "Add more"
+// reopens a matched session these don't count as new matches.
+export async function matchedIdsFor(sessionId: string): Promise<string[]> {
+  const rows = await db
+    .select({ movieId: matchHistory.movieId })
+    .from(matchHistory)
+    .where(eq(matchHistory.sessionId, sessionId))
+  return rows.map(r => r.movieId)
+}
+
 export type RecordedSwipe =
   | { gate: "ok"; poolVersion: number; userIds: string[] }
   | { gate: Exclude<SwipeGate, "ok">; matchedMovieId: string | null }
@@ -147,6 +157,7 @@ export async function settleSession(
   if (!session) return null
 
   const pool = parsePool(session.moviePool)
+  const matchedIds = await matchedIdsFor(sessionId)
   const rows = await db
     .select({
       userId: swipes.userId,
@@ -161,7 +172,8 @@ export async function settleSession(
     status: session.status,
     userIds: session.userIds,
     pool,
-    swipes: rows
+    swipes: rows,
+    matchedIds
   })
 
   let { status, poolVersion, resetVersion, matchedMovieId } = session

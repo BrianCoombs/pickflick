@@ -12,6 +12,10 @@ import { parseMediaType, type Title } from "@/lib/titles/title"
 import { Button } from "@/components/ui/button"
 import { Paper } from "@/components/store/paper"
 import { Receipt, ReceiptLine, ReceiptRule } from "@/components/store/receipt"
+import { normalizePreferences } from "@/lib/sessions/preferences"
+import { parseMatchMode, POOL_CAP } from "@/lib/sessions/progress"
+import { parsePool } from "@/lib/sessions/settle"
+import { KeepSwiping } from "./_components/keep-swiping"
 
 interface MatchPageProps {
   params: Promise<{
@@ -78,7 +82,22 @@ export default async function MatchPage({ params }: MatchPageProps) {
     redirect("/sessions")
   }
 
+  // Still swiping (including a session "Add more" reopened after a match):
+  // back to the session
+  if (session.status !== "completed") {
+    redirect(`/sessions/${sessionId}`)
+  }
+
   const mediaType = parseMediaType(session.mediaType)
+  const keepSwiping = (
+    <KeepSwiping
+      sessionId={sessionId}
+      mediaType={mediaType}
+      matchMode={parseMatchMode(session.matchMode)}
+      preferences={normalizePreferences(session.preferences, mediaType)}
+      shelfFull={parsePool(session.moviePool).length >= POOL_CAP}
+    />
+  )
 
   const [[swipeCount], matches] = await Promise.all([
     db
@@ -116,13 +135,9 @@ export default async function MatchPage({ params }: MatchPageProps) {
         date={date}
         renters={session.userIds.length}
         swipeTotal={swipeTotal}
+        keepSwiping={keepSwiping}
       />
     )
-  }
-
-  // Still swiping: back to the session
-  if (session.status !== "completed") {
-    redirect(`/sessions/${sessionId}`)
   }
 
   // Completed without a single match: all mode (match_mode can't change once
@@ -144,6 +159,7 @@ export default async function MatchPage({ params }: MatchPageProps) {
       renters={session.userIds.length}
       swipeTotal={swipeTotal}
       plural={mediaCopy(mediaType).plural}
+      keepSwiping={keepSwiping}
     />
   )
 }
@@ -155,7 +171,8 @@ function FirstMatch({
   kindLabel,
   date,
   renters,
-  swipeTotal
+  swipeTotal,
+  keepSwiping
 }: {
   sessionId: string
   title: Title | null // null when TMDb couldn't load it
@@ -164,6 +181,7 @@ function FirstMatch({
   date: Date
   renters: number
   swipeTotal: number
+  keepSwiping: React.ReactNode
 }) {
   const posterUrl = title && TMDbAPI.getPosterUrl(title.posterPath, "w500")
   const details = title
@@ -225,6 +243,8 @@ function FirstMatch({
             )}
             <NewSessionButton />
           </div>
+
+          {keepSwiping}
         </div>
       </div>
     </div>
@@ -238,6 +258,7 @@ function AllMatches({
   date,
   renters,
   swipeTotal,
+  keepSwiping,
   plural
 }: {
   sessionId: string
@@ -246,6 +267,7 @@ function AllMatches({
   date: Date
   renters: number
   swipeTotal: number
+  keepSwiping: React.ReactNode
   plural: string
 }) {
   return (
@@ -348,6 +370,8 @@ function AllMatches({
           })}
         </ul>
       )}
+
+      {keepSwiping}
 
       <div className="mt-6 grid gap-3">
         <NewSessionButton />

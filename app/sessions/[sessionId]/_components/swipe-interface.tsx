@@ -370,6 +370,7 @@ function Swiper({
           progress={progress}
           nextStep={nextStep}
           poolSize={poolSize}
+          preferences={preferences}
           goToResults={goToResults}
         />
       </div>

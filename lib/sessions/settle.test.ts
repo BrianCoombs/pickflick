@@ -270,3 +270,60 @@ test("an empty batch after a failed fetch is a failure, not exhaustion", () => {
   assert.equal(emptyBatchReason({ failedSources: 1, threw: false }), "failed")
   assert.equal(emptyBatchReason({ failedSources: 0, threw: true }), "failed")
 })
+
+// After "Add more" reopens a matched session, earlier matches don't count again
+
+test("first mode skips titles already matched and completes on a new one", () => {
+  const result = settleDecision({
+    ...base,
+    matchMode: "first",
+    matchedIds: ["1"],
+    swipes: [...swipesFor("a", [1, 2, 3]), ...swipesFor("b", [1, 2])]
+  })
+  assert.deepEqual(result.completion, {
+    matchedMovieId: "2",
+    movieIds: ["2"]
+  })
+})
+
+test("first mode with only old matches keeps swiping, then offers more", () => {
+  const swiping = settleDecision({
+    ...base,
+    matchMode: "first",
+    matchedIds: ["1"],
+    swipes: [...swipesFor("a", [1]), ...swipesFor("b", [1])]
+  })
+  assert.equal(swiping.completion, null)
+  assert.equal(swiping.step, "keep-swiping")
+
+  const done = settleDecision({
+    ...base,
+    matchMode: "first",
+    matchedIds: ["1"],
+    swipes: [
+      ...swipesFor("a", [1]),
+      ...swipesFor("b", [1]),
+      ...swipesFor("a", [2, 3], "left"),
+      ...swipesFor("b", [2, 3], "left")
+    ]
+  })
+  assert.equal(done.completion, null)
+  assert.equal(done.step, "offer-more")
+})
+
+test("all mode finishes with old and new matches together", () => {
+  const result = settleDecision({
+    ...base,
+    matchMode: "all",
+    matchedIds: ["1"],
+    swipes: [
+      ...swipesFor("a", [1, 2, 3]),
+      ...swipesFor("b", [1, 3]),
+      ...swipesFor("b", [2], "left")
+    ]
+  })
+  assert.deepEqual(result.completion, {
+    matchedMovieId: null,
+    movieIds: ["1", "3"]
+  })
+})

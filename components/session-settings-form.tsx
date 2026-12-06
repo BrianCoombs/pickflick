@@ -44,6 +44,9 @@ interface SessionSettingsFormProps {
   submitLabel: string
   submitting: boolean
   onSubmit: (settings: SessionSettings) => void
+  // "Add more" with new rules: only the filters and watchlists, since the
+  // pool's media type and the session's ending stay as they are
+  rulesOnly?: boolean
 }
 
 const MEDIA_TYPES: readonly MediaType[] = ["movie", "tv"]
@@ -74,7 +77,8 @@ export function SessionSettingsForm({
   sessionId,
   submitLabel,
   submitting,
-  onSubmit
+  onSubmit,
+  rulesOnly = false
 }: SessionSettingsFormProps) {
   const ids = useId()
   const [state, setState] = useState<SettingsFormState>(() =>
@@ -142,58 +146,64 @@ export function SessionSettingsForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
-      <section aria-labelledby={`${ids}-media`} className="space-y-2">
-        <SectionTitle id={`${ids}-media`}>What are we watching?</SectionTitle>
-        <div className="grid grid-cols-2 gap-2">
-          {MEDIA_TYPES.map(mediaType => (
-            <ToggleChip
-              key={mediaType}
-              pressed={state.mediaType === mediaType}
-              onPressedChange={() =>
-                setState(prev => switchMediaType(prev, mediaType))
-              }
-            >
-              {mediaCopy(mediaType).toggle}
-            </ToggleChip>
-          ))}
-        </div>
-      </section>
+      {!rulesOnly && (
+        <section aria-labelledby={`${ids}-media`} className="space-y-2">
+          <SectionTitle id={`${ids}-media`}>What are we watching?</SectionTitle>
+          <div className="grid grid-cols-2 gap-2">
+            {MEDIA_TYPES.map(mediaType => (
+              <ToggleChip
+                key={mediaType}
+                pressed={state.mediaType === mediaType}
+                onPressedChange={() =>
+                  setState(prev => switchMediaType(prev, mediaType))
+                }
+              >
+                {mediaCopy(mediaType).toggle}
+              </ToggleChip>
+            ))}
+          </div>
+        </section>
+      )}
 
-      <section aria-labelledby={`${ids}-ending`} className="space-y-2">
-        <SectionTitle id={`${ids}-ending`}>When do we stop?</SectionTitle>
-        <RadioGroupPrimitive.Root
-          value={state.matchMode}
-          onValueChange={value => update({ matchMode: value as MatchMode })}
-          aria-labelledby={`${ids}-ending`}
-          className="grid gap-2"
-        >
-          {(
-            [
-              {
-                value: "first",
-                title: "First tape everyone rents",
-                detail: `The first ${copy.singular} everyone swipes right on wins.`
-              },
-              {
-                value: "all",
-                title: "Swipe them all, then see every match",
-                detail: `Everyone swipes every ${copy.singular}, then you get the whole list.`
-              }
-            ] as const
-          ).map(option => (
-            <RadioGroupPrimitive.Item
-              key={option.value}
-              value={option.value}
-              className="border-store-navy text-store-navy data-[state=checked]:bg-store-navy data-[state=checked]:text-store-yellow focus-visible:ring-store-red-ink min-h-11 border-2 px-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
-            >
-              <span className="block text-sm font-semibold">
-                {option.title}
-              </span>
-              <span className="block text-xs opacity-80">{option.detail}</span>
-            </RadioGroupPrimitive.Item>
-          ))}
-        </RadioGroupPrimitive.Root>
-      </section>
+      {!rulesOnly && (
+        <section aria-labelledby={`${ids}-ending`} className="space-y-2">
+          <SectionTitle id={`${ids}-ending`}>When do we stop?</SectionTitle>
+          <RadioGroupPrimitive.Root
+            value={state.matchMode}
+            onValueChange={value => update({ matchMode: value as MatchMode })}
+            aria-labelledby={`${ids}-ending`}
+            className="grid gap-2"
+          >
+            {(
+              [
+                {
+                  value: "first",
+                  title: "First tape everyone rents",
+                  detail: `The first ${copy.singular} everyone swipes right on wins.`
+                },
+                {
+                  value: "all",
+                  title: "Swipe them all, then see every match",
+                  detail: `Everyone swipes every ${copy.singular}, then you get the whole list.`
+                }
+              ] as const
+            ).map(option => (
+              <RadioGroupPrimitive.Item
+                key={option.value}
+                value={option.value}
+                className="border-store-navy text-store-navy data-[state=checked]:bg-store-navy data-[state=checked]:text-store-yellow focus-visible:ring-store-red-ink min-h-11 border-2 px-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
+              >
+                <span className="block text-sm font-semibold">
+                  {option.title}
+                </span>
+                <span className="block text-xs opacity-80">
+                  {option.detail}
+                </span>
+              </RadioGroupPrimitive.Item>
+            ))}
+          </RadioGroupPrimitive.Root>
+        </section>
+      )}
 
       {sessionId && (
         <section aria-labelledby={`${ids}-from`} className="space-y-2">

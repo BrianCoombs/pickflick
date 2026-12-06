@@ -112,22 +112,21 @@ export function nextStep(
   return agreedCount === 0 ? "offer-more" : "finish"
 }
 
-// "Add 50 more" is only open while swiping, once everyone is done, nothing was
-// agreed, and the pool has room
+// "Add 50 more" is open once everyone has finished the pool, or after a match
+// (which reopens the session for swiping), while the pool has room
 export function canAddMore({
   status,
   done,
-  agreedCount,
   poolLength,
   cap = POOL_CAP
 }: {
   status: string
   done: boolean
-  agreedCount: number
   poolLength: number
   cap?: number
 }): boolean {
-  return status === "started" && done && agreedCount === 0 && poolLength < cap
+  if (poolLength >= cap) return false
+  return status === "completed" || (status === "started" && done)
 }
 
 // Adds a batch after the existing pool, dropping repeats and stopping at the cap
