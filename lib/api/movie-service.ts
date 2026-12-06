@@ -1,3 +1,4 @@
+import { fetchRtScore, rtCacheKey } from "./omdb"
 import { TMDbAPI } from "./tmdb"
 import { buildBalancedPool } from "./balanced-pool"
 import { buildDiscoverParams } from "./discover-params"
@@ -11,10 +12,16 @@ import type { MediaType, Title } from "@/lib/titles/title"
 import { eq } from "drizzle-orm"
 
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000
+// Rotten Tomatoes scores barely move, and OMDb's free key allows 1,000 calls
+// a day, so they're kept far longer than the TMDb details
+const RT_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000
 // The retry for short pools drops the vote floor to this
 const MIN_VOTE_FLOOR = 50
 
-async function readCache<T>(key: string): Promise<T | null> {
+async function readCache<T>(
+  key: string,
+  ttlMs = CACHE_TTL_MS
+): Promise<T | null> {
   try {
     const [cached] = await db
       .select()
@@ -23,7 +30,7 @@ async function readCache<T>(key: string): Promise<T | null> {
       .limit(1)
 
     if (!cached) return null
-    if (Date.now() - new Date(cached.updatedAt).getTime() > CACHE_TTL_MS) {
+    if (Date.now() - new Date(cached.updatedAt).getTime() > ttlMs) {
       return null
     }
     return cached.data as T
@@ -59,8 +66,23 @@ export async function getEnrichedTitle(
   if (cached && cached.key === key && Array.isArray(cached.cast)) return cached
 
   const title = await new TMDbAPI().getTitle(mediaType, id)
+  title.rtScore = await getRtScore(title.imdbId)
   await writeCache(key, title)
   return title
+}
+
+// One OMDb call per title for everyone, cached under "rt:tt0133093" for 30
+// days, "no score" included. Failures (no key, the daily limit, a timeout)
+// aren't cached, so the next refresh tries again.
+async function getRtScore(imdbId: string | null): Promise<number | null> {
+  if (!imdbId) return null
+  const key = rtCacheKey(imdbId)
+  const cached = await readCache<{ score: number | null }>(key, RT_CACHE_TTL_MS)
+  if (cached) return cached.score
+  const lookup = await fetchRtScore(imdbId)
+  if (!lookup.ok) return null
+  await writeCache(key, { score: lookup.score })
+  return lookup.score
 }
 
 export interface TitlePoolOptions {
