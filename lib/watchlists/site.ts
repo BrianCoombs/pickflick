@@ -1,8 +1,8 @@
 /*
 <ai_context>
-Reads Anwesh's "Want to Watch" shelf from his site and turns it into TMDb
-movie ids, and his "All Time Favorites" as the films he's seen. The page
-has no ids, so each film is matched by title and year
+Reads the "Want to Watch" shelf from Anwesh and Diya's site and turns it
+into TMDb movie ids, and their "All Time Favorites" as the films they've
+seen. The page has no ids, so each film is matched by title and year
 (lib/api/movie-service findMovieId, cached for 30 days).
 </ai_context>
 */

@@ -135,7 +135,7 @@ async function importAll(
 }
 
 // Imports any of these people's linked sources that haven't been imported
-// yet: people who linked before imports existed, Anwesh's Watch desk (never
+// yet: people who linked before imports existed, the Watch desk (never
 // linked), and imports that failed or ran out of time
 async function importMissing(
   userIds: string[],

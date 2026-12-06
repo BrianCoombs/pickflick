@@ -43,7 +43,7 @@ export function WatchlistSources({
 
   const trakt = sources.find(s => s.sourceType === "trakt")
   const letterboxd = sources.find(s => s.sourceType === "letterboxd")
-  // Anwesh's own site: always linked for his account, nobody else's
+  // Anwesh and Diya's site: always linked for their accounts, nobody else's
   const site = sources.find(s => s.sourceType === "site")
 
   const disconnect = (sourceType: SourceType) =>

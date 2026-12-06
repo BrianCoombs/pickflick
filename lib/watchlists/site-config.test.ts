@@ -2,15 +2,18 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { hasSiteWatchlist, SITE_WATCHLIST } from "./site-config"
 
-test("only Anwesh's account has the site watchlist", () => {
-  assert.equal(hasSiteWatchlist(SITE_WATCHLIST.ownerUserId), true)
+const [ANWESH, DIYA] = SITE_WATCHLIST.ownerUserIds
+
+test("only Anwesh's and Diya's accounts have their site's watchlist", () => {
+  assert.equal(hasSiteWatchlist(ANWESH), true)
+  assert.equal(hasSiteWatchlist(DIYA), true)
   assert.equal(hasSiteWatchlist("someone-else"), false)
 })
 
 test("SITE_WATCHLIST_ENABLED=false turns it off", () => {
   process.env.SITE_WATCHLIST_ENABLED = "false"
   try {
-    assert.equal(hasSiteWatchlist(SITE_WATCHLIST.ownerUserId), false)
+    assert.equal(hasSiteWatchlist(ANWESH), false)
   } finally {
     delete process.env.SITE_WATCHLIST_ENABLED
   }
@@ -24,7 +27,7 @@ test("SITE_WATCHLIST_TEST_USER_IDS gives test accounts the list too, outside pro
     assert.equal(hasSiteWatchlist(""), false)
     assert.equal(hasSiteWatchlist("someone-else"), false)
     // Anwesh keeps it
-    assert.equal(hasSiteWatchlist(SITE_WATCHLIST.ownerUserId), true)
+    assert.equal(hasSiteWatchlist(ANWESH), true)
   } finally {
     delete process.env.SITE_WATCHLIST_TEST_USER_IDS
   }
@@ -35,7 +38,8 @@ test("test accounts are ignored in Vercel production", () => {
   process.env.VERCEL_ENV = "production"
   try {
     assert.equal(hasSiteWatchlist("tester-1"), false)
-    assert.equal(hasSiteWatchlist(SITE_WATCHLIST.ownerUserId), true)
+    assert.equal(hasSiteWatchlist(ANWESH), true)
+    assert.equal(hasSiteWatchlist(DIYA), true)
   } finally {
     delete process.env.SITE_WATCHLIST_TEST_USER_IDS
     delete process.env.VERCEL_ENV

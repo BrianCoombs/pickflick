@@ -22,7 +22,7 @@ Work happens on branch `feat/watchlist-filters-hide-watched`. Nothing merges to 
   - Each linked source's history, imported once (Brian, 2026-12-06: no regular syncing; swiping up keeps it current):
     - Trakt watch history (`/sync/watched/movies`, `/sync/watched/shows`), paged (Trakt sends 100 per page by default). A show counts once any episode is watched.
     - Letterboxd: only the recent films. Its bot check blocks every films page past the first (`/films/page/2/`, `/films/diary/`, ...), so it reads the first films page (72 latest, each matched to TMDb through its film page and the `letterboxd_films` cache) and the RSS feed (about 50 diary entries, with TMDb ids). Requesting the blocked pages anyway could get the watchlist pages blocked too.
-    - Anwesh's site: "All Time Favorites" (88 films), matched to TMDb by title and year like his watchlist.
+    - Anwesh and Diya's joint site (both accounts have it): "All Time Favorites" (88 films), matched to TMDb by title and year like the watchlist.
   - When: right after linking (in the background, `after()`), or the first time a pool needs someone's history (people linked before this, and Anwesh's site, which is never linked). Again only on **Import again** on the profile. `watched_imports` records each import; an import cut short by time isn't recorded, so the rest is picked up next time. Unlinking keeps the titles and forgets the import.
   - A source that fails is skipped (logged) and never blocks a pool.
   - Building a pool only reads `watched_titles`: watched ids are left out before the 50 are picked.
