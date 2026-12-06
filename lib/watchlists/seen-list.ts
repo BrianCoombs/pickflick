@@ -1,7 +1,8 @@
 /*
 <ai_context>
-PickFlick's own "Seen it" list (watched_titles) and each person's "Skip what
-I've seen" profile setting (profiles.skip_watched). Server-only.
+Each person's watched titles (watched_titles: Seen it swipes and imported
+history) and their "Skip what I've seen" profile setting
+(profiles.skip_watched). Server-only.
 </ai_context>
 */
 
@@ -58,11 +59,12 @@ export async function unmarkSeen(
 export async function listSeen(
   userId: string,
   limit: number
-): Promise<{ mediaType: MediaType; tmdbId: number }[]> {
+): Promise<{ mediaType: MediaType; tmdbId: number; source: string }[]> {
   const rows = await db
     .select({
       mediaType: watchedTitles.mediaType,
-      tmdbId: watchedTitles.tmdbId
+      tmdbId: watchedTitles.tmdbId,
+      source: watchedTitles.source
     })
     .from(watchedTitles)
     .where(eq(watchedTitles.userId, userId))
@@ -70,7 +72,8 @@ export async function listSeen(
     .limit(limit)
   return rows.map(r => ({
     mediaType: r.mediaType === "tv" ? "tv" : "movie",
-    tmdbId: r.tmdbId
+    tmdbId: r.tmdbId,
+    source: r.source
   }))
 }
 

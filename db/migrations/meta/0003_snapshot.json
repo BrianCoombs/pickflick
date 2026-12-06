@@ -1,5 +1,5 @@
 {
-  "id": "eb4941fd-2a52-4be2-aabe-cfc36bb70749",
+  "id": "5c2c6e65-188a-4e37-a0e2-8d36c914106f",
   "prevId": "f5af65ac-cc7f-4302-878e-b8f351e9dc3a",
   "version": "7",
   "dialect": "postgresql",
@@ -567,6 +567,52 @@
       "checkConstraints": {},
       "isRLSEnabled": true
     },
+    "public.watched_imports": {
+      "name": "watched_imports",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_type": {
+          "name": "source_type",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "titles": {
+          "name": "titles",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "imported_at": {
+          "name": "imported_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "watched_imports_user_id_source_type_pk": {
+          "name": "watched_imports_user_id_source_type_pk",
+          "columns": [
+            "user_id",
+            "source_type"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
     "public.watched_titles": {
       "name": "watched_titles",
       "schema": "",
@@ -595,6 +641,13 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'seen_it'"
         },
         "created_at": {
           "name": "created_at",

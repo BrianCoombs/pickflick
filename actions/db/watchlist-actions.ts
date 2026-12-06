@@ -19,7 +19,13 @@ import {
   type LinkedSource,
   type SourceType
 } from "@/lib/watchlists/sources"
+import { getRequestOrigin } from "@/lib/watchlists/origin"
+import { traktRedirectUri } from "@/lib/watchlists/redirect"
 import { revokeTraktToken } from "@/lib/watchlists/trakt"
+import {
+  forgetWatchedImport,
+  importWatchedAfterLinking
+} from "@/lib/watchlists/watched"
 import { allowedSourceTypes } from "@/lib/titles/sources"
 import { parseMediaType } from "@/lib/titles/title"
 
@@ -75,6 +81,11 @@ export async function saveLetterboxdUsername(
   }
 
   await upsertSource({ userId: user.id, sourceType: "letterboxd", username })
+  // Their recent films, once, for skipping what they've seen
+  importWatchedAfterLinking(
+    { userId: user.id, sourceType: "letterboxd", username },
+    traktRedirectUri(await getRequestOrigin())
+  )
   revalidatePath("/settings")
   return {
     isSuccess: true,
@@ -90,6 +101,8 @@ export async function removeWatchlistSource(
   if (!user) return { isSuccess: false, message: "Unauthorized" }
 
   const row = await deleteSource(user.id, sourceType)
+  // Imported titles stay; linking again imports again
+  await forgetWatchedImport(user.id, sourceType)
   if (sourceType === "trakt" && row?.accessToken) {
     // Best effort: the link is already gone on our side
     await revokeTraktToken(row.accessToken).catch(error =>

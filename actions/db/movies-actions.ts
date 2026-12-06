@@ -52,7 +52,6 @@ import { letterboxdEnabled } from "@/lib/watchlists/letterboxd"
 import { getRequestOrigin } from "@/lib/watchlists/origin"
 import { traktRedirectUri } from "@/lib/watchlists/redirect"
 import { getWatchedForSession } from "@/lib/watchlists/watched"
-import { watchedChecker, type WatchedSet } from "@/lib/watchlists/watched-match"
 import { ActionState } from "@/types/server-action-types"
 
 // Everything the host picks for a session: on the new-session page and in the
@@ -96,63 +95,11 @@ type PoolBuild =
       preferences: SessionPreferences
     }
 
-// Time for one pool build: watched lists, watchlists and title checks
+// Time for one pool build: watched imports, watchlists and title checks
 const POOL_TIME_BUDGET_MS = 25_000
-// Filter pools with name-matched watched titles top up at most this often,
-// asking for a few extra each time: the most popular titles left are the
-// likeliest to have been seen
-const MAX_FILTER_ROUNDS = 4
-const TOP_UP_EXTRA = 10
 
 const loadTitle = (mediaType: MediaType) => (id: number) =>
   getEnrichedTitle(mediaType, id)
-
-// Discover filtered by TMDb, minus what anyone has watched. Trakt ids are
-// skipped up front; Letterboxd and Watch desk titles are only known by name,
-// so each title is loaded (cached, and needed for its card anyway), checked,
-// and the pool topped up if some were seen.
-async function buildFilterPool({
-  mediaType,
-  prefs,
-  watched,
-  exclude,
-  deadline
-}: {
-  mediaType: MediaType
-  prefs: FilterPreferences
-  watched: WatchedSet
-  exclude: number[]
-  deadline: number
-}): Promise<{ ids: number[]; exhausted: boolean }> {
-  const seen = watchedChecker(watched)
-  let skip = [...exclude, ...watched.ids]
-  const ids: number[] = []
-  let exhausted = false
-  if (watched.names.length === 0) {
-    return getTitlePool({ mediaType, prefs, size: BATCH_SIZE, exclude: skip })
-  }
-  for (let round = 0; round < MAX_FILTER_ROUNDS; round++) {
-    const want = BATCH_SIZE - ids.length
-    const pool = await getTitlePool({
-      mediaType,
-      prefs,
-      size: round === 0 ? want : want + TOP_UP_EXTRA,
-      exclude: skip
-    })
-    exhausted = pool.exhausted
-    const kept = await screenTitles({
-      ids: pool.ids,
-      load: loadTitle(mediaType),
-      keep: title => !seen(title),
-      size: want,
-      deadline
-    })
-    ids.push(...kept.ids)
-    skip = [...skip, ...pool.ids]
-    if (ids.length >= BATCH_SIZE || exhausted || Date.now() > deadline) break
-  }
-  return { ids, exhausted: exhausted && ids.length < BATCH_SIZE }
-}
 
 // Builds (or extends, with exclude) a pool from filters or watchlists.
 // Watchlist pools can be narrowed by filters too, checked title by title.
@@ -193,22 +140,18 @@ async function buildPool({
       return { error: "Pick at least one watchlist" }
     }
     const { filters } = preferences
-    // Plain lists skip loading every title; filters or name-matched watched
-    // titles need each one checked
-    const screen = filters !== undefined || watched.names.length > 0
+    // Plain lists skip loading every title; filters need each one checked
     const pool = await buildPoolFromWatchlists(sources, redirectUri, {
       mediaType,
-      exclude: [...exclude, ...watched.ids],
-      size: screen ? Infinity : BATCH_SIZE
+      exclude: [...exclude, ...watched],
+      size: filters ? Infinity : BATCH_SIZE
     })
     let ids = pool.movieIds
-    if (screen) {
-      const seen = watchedChecker(watched)
+    if (filters) {
       const picked = await screenTitles<Title>({
         ids,
         load: loadTitle(mediaType),
-        keep: title =>
-          (!filters || matchesFilters(title, filters)) && !seen(title),
+        keep: title => matchesFilters(title, filters),
         size: BATCH_SIZE,
         deadline
       })
@@ -222,12 +165,11 @@ async function buildPool({
     }
   }
 
-  const pool = await buildFilterPool({
+  const pool = await getTitlePool({
     mediaType,
     prefs: preferences,
-    watched,
-    exclude,
-    deadline
+    size: BATCH_SIZE,
+    exclude: [...exclude, ...watched]
   })
   return { ids: pool.ids, failed: [], exhausted: pool.exhausted, preferences }
 }
@@ -272,17 +214,8 @@ async function recheckWatched(session: {
       redirectUri,
       deadline
     })
-    if (watched.ids.length === 0 && watched.names.length === 0) return null
-    const seen = watchedChecker(watched)
-    // A title that won't load, or wasn't reached in time, stays in
-    const screened = await screenTitles<Title | null>({
-      ids: pool,
-      load: id => getEnrichedTitle(mediaType, id).catch(() => null),
-      keep: title => title === null || !seen(title),
-      size: pool.length,
-      deadline
-    })
-    const kept = [...screened.ids, ...pool.slice(screened.checked)]
+    const seen = new Set(watched)
+    const kept = pool.filter(id => !seen.has(id))
     const removed = pool.length - kept.length
     if (removed === 0) return null
 

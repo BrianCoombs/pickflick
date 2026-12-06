@@ -6,7 +6,7 @@ export function formatRuntime(
   return hours > 0 ? `${hours}h ${minutes % 60}m` : `${minutes}m`
 }
 
-const SOURCE_NAMES = {
+export const SOURCE_NAMES = {
   trakt: "Trakt",
   letterboxd: "Letterboxd",
   site: "Watch desk"

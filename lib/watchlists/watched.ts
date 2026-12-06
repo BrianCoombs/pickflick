@@ -1,93 +1,218 @@
 /*
 <ai_context>
-What the people in a session have already watched, for "Skip what we've
-seen" and "Skip what I've seen": PickFlick's own Seen it list, Trakt watch
-history (TMDb ids), recent Letterboxd watches (titles and years, plus ids
-from the RSS feed) and the Watch desk's All Time Favorites. Each person's list is cached
-for 30 minutes in cached_movies, so building a pool and starting the session
-don't fetch it twice. A source that fails is left out, never blocking a pool.
+What people have already watched, for "Skip what we've seen" and "Skip what
+I've seen". Everything lives in watched_titles as TMDb ids: Seen it swipes,
+plus each linked source's watched history imported once (Trakt history,
+recent Letterboxd films, the Watch desk's All Time Favorites). A source is
+imported when it's linked, or the first time a pool needs it, and again only
+on Import again; watched_imports records when. Building a pool only reads the
+table. A source that fails to import is skipped (and tried again next time),
+never blocking a pool.
 </ai_context>
 */
 
-import { readCache, writeCache } from "@/lib/api/movie-service"
-import { allowedSourceTypes } from "@/lib/titles/sources"
+import { after } from "next/server"
+import { db } from "@/db/db"
+import { watchedImports, watchedTitles } from "@/db/schema"
 import type { MediaType } from "@/lib/titles/title"
-import { getLetterboxdWatched, letterboxdEnabled } from "./letterboxd"
+import { and, eq, inArray } from "drizzle-orm"
+import { getLetterboxdWatchedIds, letterboxdEnabled } from "./letterboxd"
 import { withTimeout } from "./lookup"
 import { getSeenListIds, usersWhoSkipWatched } from "./seen-list"
-import { getSiteWatched } from "./site"
+import { getSiteWatchedIds } from "./site"
 import {
   getSourcesForUsers,
+  getUserSources,
   getValidTraktToken,
-  type LinkedSource
+  type LinkedSource,
+  type SourceType
 } from "./sources"
 import { getTraktWatchedTmdbIds } from "./trakt"
-import { mergeWatched, noneWatched, type WatchedSet } from "./watched-match"
 
-const WATCHED_CACHE_TTL_MS = 30 * 60 * 1000
+// Time for an import that runs on its own (after linking, or Import again)
+const IMPORT_TIME_BUDGET_MS = 45_000
+const INSERT_CHUNK = 500
 
-// cached_movies keys are at most 50 characters: "seen:lm:<uuid>" is 44
-const cacheKey = (source: LinkedSource, mediaType: MediaType) =>
-  `seen:${source.sourceType[0]}${mediaType[0]}:${source.userId}`
+interface WatchedItem {
+  mediaType: MediaType
+  tmdbId: number
+}
+
+const importable = (source: LinkedSource) =>
+  source.sourceType !== "letterboxd" || letterboxdEnabled()
 
 async function fetchWatched(
   source: LinkedSource,
-  mediaType: MediaType,
-  redirectUri: string
-): Promise<WatchedSet> {
-  if (source.sourceType === "trakt") {
-    const token = await getValidTraktToken(source.userId, redirectUri)
-    return { ids: await getTraktWatchedTmdbIds(token, mediaType), names: [] }
-  }
-  if (source.sourceType === "site") return getSiteWatched()
-  return getLetterboxdWatched(source.username)
-}
-
-export async function getWatchedForUsers(
-  userIds: string[],
-  mediaType: MediaType,
   redirectUri: string,
   deadline: number
-): Promise<WatchedSet> {
-  const allowed = allowedSourceTypes(mediaType, {
-    letterboxd: letterboxdEnabled()
-  })
-  const sources = (await getSourcesForUsers(userIds)).filter(s =>
-    allowed.includes(s.sourceType)
-  )
-
-  const seenList = getSeenListIds(userIds, mediaType).catch(error => {
-    console.error("Seen it list failed:", error)
-    return [] as number[]
-  })
-
-  const sets = await Promise.all(
-    sources.map(async source => {
-      const key = cacheKey(source, mediaType)
-      const cached = await readCache<WatchedSet>(key, WATCHED_CACHE_TTL_MS)
-      if (cached) return cached
-      try {
-        const set = await withTimeout(
-          fetchWatched(source, mediaType, redirectUri),
-          Math.max(1_000, deadline - Date.now())
-        )
-        await writeCache(key, set)
-        return set
-      } catch (error) {
-        console.error(
-          `Watched list ${source.sourceType} for ${source.userId} failed:`,
-          error
-        )
-        return noneWatched()
-      }
-    })
-  )
-  return mergeWatched([...sets, { ids: await seenList, names: [] }])
+): Promise<{ items: WatchedItem[]; complete: boolean }> {
+  const movies = (ids: number[]) =>
+    ids.map(tmdbId => ({ mediaType: "movie" as const, tmdbId }))
+  if (source.sourceType === "trakt") {
+    const token = await getValidTraktToken(source.userId, redirectUri)
+    const [movieIds, showIds] = await Promise.all([
+      getTraktWatchedTmdbIds(token, "movie"),
+      getTraktWatchedTmdbIds(token, "tv")
+    ])
+    return {
+      items: [
+        ...movies(movieIds),
+        ...showIds.map(tmdbId => ({ mediaType: "tv" as const, tmdbId }))
+      ],
+      complete: true
+    }
+  }
+  const { ids, complete } =
+    source.sourceType === "site"
+      ? await getSiteWatchedIds(deadline)
+      : await getLetterboxdWatchedIds(source.username, deadline)
+  return { items: movies(ids), complete }
 }
 
-// Whose watched titles a session's pool leaves out: everyone in it when the
-// session skips what anyone has seen, otherwise only the people whose
-// profile says "Skip what I've seen"
+// Imports one source's watched history into watched_titles. Titles already
+// there (swiped up, or from another source) are left as they are. An import
+// cut short by the deadline keeps what it found but isn't recorded, so the
+// rest is picked up next time.
+export async function importWatched(
+  source: LinkedSource,
+  redirectUri: string,
+  deadline: number
+): Promise<number> {
+  const { items, complete } = await withTimeout(
+    fetchWatched(source, redirectUri, deadline),
+    Math.max(1_000, deadline - Date.now())
+  )
+  for (let i = 0; i < items.length; i += INSERT_CHUNK) {
+    await db
+      .insert(watchedTitles)
+      .values(
+        items.slice(i, i + INSERT_CHUNK).map(item => ({
+          userId: source.userId,
+          ...item,
+          source: source.sourceType
+        }))
+      )
+      .onConflictDoNothing()
+  }
+  if (complete) {
+    const values = { titles: items.length, importedAt: new Date() }
+    await db
+      .insert(watchedImports)
+      .values({
+        userId: source.userId,
+        sourceType: source.sourceType,
+        ...values
+      })
+      .onConflictDoUpdate({
+        target: [watchedImports.userId, watchedImports.sourceType],
+        set: values
+      })
+  }
+  return items.length
+}
+
+// Returns the sources that failed
+async function importAll(
+  sources: LinkedSource[],
+  redirectUri: string,
+  deadline: number
+): Promise<SourceType[]> {
+  const results = await Promise.all(
+    sources.map(source =>
+      importWatched(source, redirectUri, deadline).then(
+        () => null,
+        error => {
+          console.error(
+            `Importing ${source.sourceType} watched for ${source.userId} failed:`,
+            error
+          )
+          return source.sourceType
+        }
+      )
+    )
+  )
+  return results.filter((t): t is SourceType => t !== null)
+}
+
+// Imports any of these people's linked sources that haven't been imported
+// yet: people who linked before imports existed, Anwesh's Watch desk (never
+// linked), and imports that failed or ran out of time
+async function importMissing(
+  userIds: string[],
+  redirectUri: string,
+  deadline: number
+): Promise<void> {
+  const [sources, done] = await Promise.all([
+    getSourcesForUsers(userIds),
+    db
+      .select({
+        userId: watchedImports.userId,
+        sourceType: watchedImports.sourceType
+      })
+      .from(watchedImports)
+      .where(inArray(watchedImports.userId, userIds))
+  ])
+  const imported = new Set(done.map(d => `${d.userId}:${d.sourceType}`))
+  const missing = sources.filter(
+    s => importable(s) && !imported.has(`${s.userId}:${s.sourceType}`)
+  )
+  if (missing.length > 0) await importAll(missing, redirectUri, deadline)
+}
+
+// After linking a source: imported once the response has gone out
+export function importWatchedAfterLinking(
+  source: LinkedSource,
+  redirectUri: string
+): void {
+  if (!importable(source)) return
+  after(async () => {
+    await importAll([source], redirectUri, Date.now() + IMPORT_TIME_BUDGET_MS)
+  })
+}
+
+// "Import again": every source this person has linked, now. Returns the
+// sources that failed
+export async function reimportWatched(
+  userId: string,
+  redirectUri: string
+): Promise<SourceType[]> {
+  const sources = (await getUserSources(userId)).filter(importable)
+  return importAll(sources, redirectUri, Date.now() + IMPORT_TIME_BUDGET_MS)
+}
+
+// Unlinking a source keeps its titles, but forgets the import, so linking it
+// again imports again
+export async function forgetWatchedImport(
+  userId: string,
+  sourceType: SourceType
+): Promise<void> {
+  await db
+    .delete(watchedImports)
+    .where(
+      and(
+        eq(watchedImports.userId, userId),
+        eq(watchedImports.sourceType, sourceType)
+      )
+    )
+}
+
+export async function getWatchedImports(
+  userId: string
+): Promise<{ sourceType: SourceType; titles: number; importedAt: Date }[]> {
+  const rows = await db
+    .select()
+    .from(watchedImports)
+    .where(eq(watchedImports.userId, userId))
+  return rows.map(r => ({
+    sourceType: r.sourceType as SourceType,
+    titles: r.titles,
+    importedAt: r.importedAt
+  }))
+}
+
+// The TMDb ids a session's pool leaves out: what everyone in it has watched
+// when the session skips what anyone has seen, otherwise only what the
+// people whose profile says "Skip what I've seen" have watched
 export async function getWatchedForSession({
   memberIds,
   hideWatched,
@@ -100,8 +225,9 @@ export async function getWatchedForSession({
   mediaType: MediaType
   redirectUri: string
   deadline: number
-}): Promise<WatchedSet> {
+}): Promise<number[]> {
   const userIds = hideWatched ? memberIds : await usersWhoSkipWatched(memberIds)
-  if (userIds.length === 0) return noneWatched()
-  return getWatchedForUsers(userIds, mediaType, redirectUri, deadline)
+  if (userIds.length === 0) return []
+  await importMissing(userIds, redirectUri, deadline)
+  return getSeenListIds(userIds, mediaType)
 }

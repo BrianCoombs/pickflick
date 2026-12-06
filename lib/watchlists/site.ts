@@ -1,7 +1,8 @@
 /*
 <ai_context>
 Reads Anwesh's "Want to Watch" shelf from his site and turns it into TMDb
-movie ids, and his "All Time Favorites" as the films he's seen. The page has no ids, so each film is matched by title and year
+movie ids, and his "All Time Favorites" as the films he's seen. The page
+has no ids, so each film is matched by title and year
 (lib/api/movie-service findMovieId, cached for 30 days).
 </ai_context>
 */
@@ -10,7 +11,6 @@ import { findMovieId } from "@/lib/api/movie-service"
 import { lookupAll } from "./lookup"
 import { SITE_WATCHLIST } from "./site-config"
 import { parseFavorites, parseWantToWatch } from "./site-parse"
-import { watchedNameKey, type WatchedSet } from "./watched-match"
 
 const REQUEST_TIMEOUT_MS = 8_000
 const SEARCH_CONCURRENCY = 5
@@ -24,12 +24,10 @@ async function fetchSitePage(): Promise<string> {
   return res.text()
 }
 
-export async function getSiteWatchlistTmdbIds(
+async function matchFilms(
+  films: { title: string; year: number | null }[],
   deadline: number
-): Promise<number[]> {
-  const films = parseWantToWatch(await fetchSitePage())
-  if (films.length === 0) throw new Error("Watch desk shelf not found")
-
+): Promise<{ ids: number[]; complete: boolean }> {
   const keys = films.map(f => `${f.title}|${f.year ?? ""}`)
   const byKey = new Map(films.map((f, i) => [keys[i], f]))
   const { results } = await lookupAll(
@@ -42,15 +40,29 @@ export async function getSiteWatchlistTmdbIds(
     },
     () => false
   )
-  return keys
-    .map(key => results.get(key))
-    .filter((id): id is number => typeof id === "number")
+  return {
+    ids: keys
+      .map(key => results.get(key))
+      .filter((id): id is number => typeof id === "number"),
+    complete: keys.every(key => results.has(key))
+  }
+}
+
+export async function getSiteWatchlistTmdbIds(
+  deadline: number
+): Promise<number[]> {
+  const films = parseWantToWatch(await fetchSitePage())
+  if (films.length === 0) throw new Error("Watch desk shelf not found")
+  return (await matchFilms(films, deadline)).ids
 }
 
 // The films on "All Time Favorites", the nearest thing the site has to a
-// watched list. Matched to titles by name and year, so no TMDb lookups.
-export async function getSiteWatched(): Promise<WatchedSet> {
+// watched list, as TMDb ids. `complete` is false when some weren't looked up
+// before the deadline.
+export async function getSiteWatchedIds(
+  deadline: number
+): Promise<{ ids: number[]; complete: boolean }> {
   const films = parseFavorites(await fetchSitePage())
   if (films.length === 0) throw new Error("Watch desk favorites not found")
-  return { ids: [], names: films.map(f => watchedNameKey(f.title, f.year)) }
+  return matchFilms(films, deadline)
 }

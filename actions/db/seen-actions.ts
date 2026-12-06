@@ -16,6 +16,12 @@ import {
   setSkipWatched,
   unmarkSeen
 } from "@/lib/watchlists/seen-list"
+import { getRequestOrigin } from "@/lib/watchlists/origin"
+import { traktRedirectUri } from "@/lib/watchlists/redirect"
+import { getUserSources, type SourceType } from "@/lib/watchlists/sources"
+import { getWatchedImports, reimportWatched } from "@/lib/watchlists/watched"
+import { letterboxdEnabled } from "@/lib/watchlists/letterboxd"
+import { SOURCE_NAMES } from "@/lib/store/format"
 import { ActionState } from "@/types/server-action-types"
 import { swipeMovie } from "./movies-actions"
 
@@ -29,12 +35,21 @@ export interface SeenTitle {
   name: string
   year: number | null
   posterPath: string | null
+  source: string // "seen_it", or the source it was imported from
+}
+
+// A linked source's watched history: titles is null until it's imported
+export interface SeenImport {
+  sourceType: SourceType
+  titles: number | null
+  importedAt: string | null // ISO
 }
 
 export interface MySeen {
   skipWatched: boolean
   count: number
   titles: SeenTitle[] // newest first, at most SEEN_SHOWN
+  imports: SeenImport[]
 }
 
 const parseId = (value: unknown): number | null => {
@@ -80,11 +95,23 @@ export async function getMySeen(): Promise<ActionState<MySeen>> {
     const user = await getAuthenticatedUser()
     if (!user) return { isSuccess: false, message: "Unauthorized" }
 
-    const [skipWatched, count, rows] = await Promise.all([
+    const [skipWatched, count, rows, sources, done] = await Promise.all([
       getSkipWatched(user.id),
       countSeen(user.id),
-      listSeen(user.id, SEEN_SHOWN)
+      listSeen(user.id, SEEN_SHOWN),
+      getUserSources(user.id),
+      getWatchedImports(user.id)
     ])
+    const imports = sources
+      .filter(s => s.sourceType !== "letterboxd" || letterboxdEnabled())
+      .map((source): SeenImport => {
+        const record = done.find(d => d.sourceType === source.sourceType)
+        return {
+          sourceType: source.sourceType,
+          titles: record?.titles ?? null,
+          importedAt: record?.importedAt.toISOString() ?? null
+        }
+      })
     const titles = await Promise.all(
       rows.map(async (row): Promise<SeenTitle> => {
         try {
@@ -95,7 +122,8 @@ export async function getMySeen(): Promise<ActionState<MySeen>> {
             id: t.id,
             name: t.name,
             year: t.year,
-            posterPath: t.posterPath
+            posterPath: t.posterPath,
+            source: row.source
           }
         } catch {
           return {
@@ -104,7 +132,8 @@ export async function getMySeen(): Promise<ActionState<MySeen>> {
             id: row.tmdbId,
             name: "Unknown title",
             year: null,
-            posterPath: null
+            posterPath: null,
+            source: row.source
           }
         }
       })
@@ -112,7 +141,7 @@ export async function getMySeen(): Promise<ActionState<MySeen>> {
     return {
       isSuccess: true,
       message: "Seen it list loaded",
-      data: { skipWatched, count, titles }
+      data: { skipWatched, count, titles, imports }
     }
   } catch (error) {
     console.error("Error loading the Seen it list:", error)
@@ -150,5 +179,30 @@ export async function removeSeenTitle(
   } catch (error) {
     console.error("Error removing a Seen it title:", error)
     return { isSuccess: false, message: "Failed to remove that title" }
+  }
+}
+
+// "Import again": every linked source's watched history, now. Titles already
+// on the list stay; anything removed from the list comes back if the source
+// still has it.
+export async function importWatchedAgain(): Promise<ActionState<null>> {
+  try {
+    const user = await getAuthenticatedUser()
+    if (!user) return { isSuccess: false, message: "Unauthorized" }
+    const failed = await reimportWatched(
+      user.id,
+      traktRedirectUri(await getRequestOrigin())
+    )
+    revalidatePath("/settings")
+    if (failed.length > 0) {
+      return {
+        isSuccess: false,
+        message: `Couldn't import from ${failed.map(t => SOURCE_NAMES[t]).join(" or ")}. Try again in a bit.`
+      }
+    }
+    return { isSuccess: true, message: "Imported", data: null }
+  } catch (error) {
+    console.error("Error importing watched history:", error)
+    return { isSuccess: false, message: "Failed to import your history" }
   }
 }

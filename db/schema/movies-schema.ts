@@ -6,7 +6,8 @@ import {
   varchar,
   integer,
   jsonb,
-  unique
+  unique,
+  primaryKey
 } from "drizzle-orm/pg-core"
 import type { MediaType } from "../../lib/titles/title"
 
@@ -136,9 +137,11 @@ export const matchHistory = pgTable(
   })
 ).enableRLS()
 
-// Titles a person has marked "Seen it" in PickFlick (swiping up on a card, or
-// the Seen it button). With "Skip what I've seen" on in their profile, or a
-// session's "Skip what we've seen", these never reach their sessions' pools.
+// What a person has watched: titles they marked "Seen it" in PickFlick
+// (swiping up on a card, or the Seen it button), and their watched history
+// imported once from each linked source (source says which). With "Skip what
+// I've seen" on in their profile, or a session's "Skip what we've seen",
+// these never reach their sessions' pools.
 export const watchedTitles = pgTable(
   "watched_titles",
   {
@@ -148,9 +151,28 @@ export const watchedTitles = pgTable(
       .$type<MediaType>()
       .notNull(),
     tmdbId: integer("tmdb_id").notNull(),
+    // "seen_it", or the source it was imported from: trakt, letterboxd, site
+    source: varchar("source", { length: 20 }).notNull().default("seen_it"),
     createdAt: timestamp("created_at").defaultNow().notNull()
   },
   table => ({
     uniqueWatched: unique().on(table.userId, table.mediaType, table.tmdbId)
+  })
+).enableRLS()
+
+// When each person's watched history was last imported from a source. A
+// source is imported once (when it's linked, or the first time a pool needs
+// it) and again only when they press Import again; after that their Seen it
+// swipes keep the list current.
+export const watchedImports = pgTable(
+  "watched_imports",
+  {
+    userId: varchar("user_id", { length: 255 }).notNull(),
+    sourceType: varchar("source_type", { length: 20 }).notNull(),
+    titles: integer("titles").notNull(),
+    importedAt: timestamp("imported_at").defaultNow().notNull()
+  },
+  table => ({
+    pk: primaryKey({ columns: [table.userId, table.sourceType] })
   })
 ).enableRLS()

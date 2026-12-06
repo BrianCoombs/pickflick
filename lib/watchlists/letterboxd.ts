@@ -19,11 +19,6 @@ import {
   parseWatchlistPageCount,
   parseWatchlistSlugs
 } from "./letterboxd-parse"
-import {
-  splitDisplayName,
-  watchedNameKey,
-  type WatchedSet
-} from "./watched-match"
 
 const BASE_URL = "https://letterboxd.com"
 const USER_AGENT =
@@ -100,7 +95,7 @@ const isBlocked = (error: unknown) =>
 async function resolveTmdbIds(
   slugs: string[],
   deadline: number
-): Promise<{ ids: number[]; blocked: boolean }> {
+): Promise<{ ids: number[]; blocked: boolean; complete: boolean }> {
   const known = new Map<string, number | null>()
   if (slugs.length > 0) {
     const rows = await db
@@ -142,7 +137,8 @@ async function resolveTmdbIds(
     ids: slugs
       .map(slug => known.get(slug))
       .filter((id): id is number => typeof id === "number"),
-    blocked: stopped
+    blocked: stopped,
+    complete: slugs.every(slug => known.has(slug))
   }
 }
 
@@ -197,38 +193,24 @@ async function fetchRssTmdbIds(username: string): Promise<number[]> {
   }
 }
 
-// The films the user watched most recently: the first films page (72, by
-// date added) and the RSS feed (about 50 diary entries, with TMDb ids).
+// The films the user watched most recently, as TMDb ids: the first films
+// page (72, by date added; each film's id comes from its page, cached in
+// letterboxd_films) and the RSS feed (about 50 diary entries, with ids).
 // Letterboxd's bot check blocks every other films page (/films/page/2/,
 // /films/diary/, ...), so older history can't be read; asking anyway would
-// risk the watchlist pages getting blocked too. The page gives titles and
-// years (matched by name); the shared slug cache adds TMDb ids it knows.
-export async function getLetterboxdWatched(
-  username: string
-): Promise<WatchedSet> {
+// risk the watchlist pages getting blocked too. `complete` is false when
+// some films weren't looked up before the deadline.
+export async function getLetterboxdWatchedIds(
+  username: string,
+  deadline: number
+): Promise<{ ids: number[]; complete: boolean }> {
   const [entries, rssIds] = await Promise.all([
     fetchFilmsPage(username),
     fetchRssTmdbIds(username)
   ])
-  const slugs = entries.map(e => e.slug)
-  const cached =
-    slugs.length === 0
-      ? []
-      : await db
-          .select({ tmdbId: letterboxdFilms.tmdbId })
-          .from(letterboxdFilms)
-          .where(inArray(letterboxdFilms.slug, slugs))
-
-  return {
-    ids: Array.from(
-      new Set([
-        ...rssIds,
-        ...cached.flatMap(row => (row.tmdbId === null ? [] : [row.tmdbId]))
-      ])
-    ),
-    names: entries.map(e => {
-      const { title, year } = splitDisplayName(e.name)
-      return watchedNameKey(title, year)
-    })
-  }
+  const { ids, complete } = await resolveTmdbIds(
+    entries.map(e => e.slug),
+    deadline
+  )
+  return { ids: Array.from(new Set([...rssIds, ...ids])), complete }
 }

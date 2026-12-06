@@ -4,12 +4,15 @@ import { useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { X } from "lucide-react"
 import {
+  importWatchedAgain,
   removeSeenTitle,
   updateSkipWatched,
   type MySeen,
+  type SeenImport,
   type SeenTitle
 } from "@/actions/db/seen-actions"
 import { ToggleChip } from "@/components/store/toggle-chip"
+import { Button } from "@/components/ui/button"
 import {
   Card,
   CardContent,
@@ -19,13 +22,48 @@ import {
 } from "@/components/ui/card"
 import { toast } from "@/hooks/use-toast"
 import { TMDbAPI } from "@/lib/api/tmdb"
+import { SOURCE_NAMES } from "@/lib/store/format"
 
-// "Skip what I've seen" and the titles this person swiped up on
+const SOURCE_TAGS: Record<string, string> = SOURCE_NAMES
+
+// "108 titles, Dec 6", or "Not imported yet"
+function importLine(i: SeenImport): string {
+  if (i.titles === null || i.importedAt === null) return "Not imported yet"
+  // UTC so the server and the browser render the same day
+  const day = new Date(i.importedAt).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC"
+  })
+  return `${i.titles} ${i.titles === 1 ? "title" : "titles"}, imported ${day}`
+}
+
+// "Skip what I've seen", the titles this person has watched (swiped up on, or
+// imported from their linked sources) and Import again
 export function SeenIt({ seen }: { seen: MySeen }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
   const [skipWatched, setSkip] = useState(seen.skipWatched)
   const [removed, setRemoved] = useState<Set<string>>(new Set())
+  const [importing, setImporting] = useState(false)
+
+  const importAgain = () => {
+    setImporting(true)
+    startTransition(async () => {
+      const result = await importWatchedAgain()
+      setImporting(false)
+      if (result.isSuccess) {
+        setRemoved(new Set())
+        router.refresh()
+      } else {
+        toast({
+          title: "Error",
+          description: result.message,
+          variant: "destructive"
+        })
+      }
+    })
+  }
 
   const toggleSkip = () => {
     const next = !skipWatched
@@ -69,7 +107,8 @@ export function SeenIt({ seen }: { seen: MySeen }) {
         <CardTitle>Seen it</CardTitle>
         <CardDescription>
           Swipe a card up in a session (or tap Seen it) to add it here. It
-          counts as a pass in that session.
+          counts as a pass in that session. What you&apos;ve watched on your
+          linked lists is added once, when you link them.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
@@ -83,11 +122,40 @@ export function SeenIt({ seen }: { seen: MySeen }) {
             Skip what I&apos;ve seen
           </ToggleChip>
           <p className="text-xs text-neutral-600">
-            Anything on this list, in your Trakt history or among your recent
-            Letterboxd films stays out of every session you&apos;re in. Hosts
-            can also skip what everyone has seen, for one session.
+            Anything on this list stays out of every session you&apos;re in.
+            Hosts can also skip what everyone has seen, for one session.
           </p>
         </section>
+
+        {seen.imports.length > 0 && (
+          <section className="space-y-2">
+            <h3 className="font-display text-store-navy text-sm uppercase">
+              From your lists
+            </h3>
+            <ul className="space-y-1 text-sm">
+              {seen.imports.map(i => (
+                <li key={i.sourceType}>
+                  {SOURCE_NAMES[i.sourceType]}:{" "}
+                  <span className="text-neutral-600">{importLine(i)}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs text-neutral-600">
+              Imported once, so swipe up on anything you watch after that, or
+              import again.
+              {seen.imports.some(i => i.sourceType === "letterboxd") &&
+                " Letterboxd only lets us see your latest 72 films."}
+            </p>
+            <Button
+              variant="outline"
+              onClick={importAgain}
+              disabled={pending}
+              className="w-full"
+            >
+              {importing ? "Importing..." : "Import again"}
+            </Button>
+          </section>
+        )}
 
         <section className="space-y-2">
           <h3 className="font-display text-store-navy text-sm uppercase">
@@ -124,6 +192,12 @@ export function SeenIt({ seen }: { seen: MySeen }) {
                       )}
                       {title.mediaType === "tv" && (
                         <span className="text-neutral-600"> · TV</span>
+                      )}
+                      {SOURCE_TAGS[title.source] && (
+                        <span className="text-neutral-600">
+                          {" "}
+                          · {SOURCE_TAGS[title.source]}
+                        </span>
                       )}
                     </span>
                     <button
