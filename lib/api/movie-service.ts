@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto"
+import { pickSearchMatch } from "@/lib/watchlists/site-parse"
 import { TMDbAPI } from "./tmdb"
 import { buildBalancedPool } from "./balanced-pool"
 import { buildDiscoverParams } from "./discover-params"
@@ -11,10 +13,16 @@ import type { MediaType, Title } from "@/lib/titles/title"
 import { eq } from "drizzle-orm"
 
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000
+// Title-to-id matches for Anwesh's site barely change, so they're kept far
+// longer than the TMDb details
+const MATCH_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000
 // The retry for short pools drops the vote floor to this
 const MIN_VOTE_FLOOR = 50
 
-async function readCache<T>(key: string): Promise<T | null> {
+async function readCache<T>(
+  key: string,
+  ttlMs = CACHE_TTL_MS
+): Promise<T | null> {
   try {
     const [cached] = await db
       .select()
@@ -23,7 +31,7 @@ async function readCache<T>(key: string): Promise<T | null> {
       .limit(1)
 
     if (!cached) return null
-    if (Date.now() - new Date(cached.updatedAt).getTime() > CACHE_TTL_MS) {
+    if (Date.now() - new Date(cached.updatedAt).getTime() > ttlMs) {
       return null
     }
     return cached.data as T
@@ -55,11 +63,39 @@ export async function getEnrichedTitle(
 ): Promise<Title> {
   const key = titleCacheKey(mediaType, id)
   const cached = await readCache<Title>(key)
-  if (cached && cached.key === key) return cached
+  // Entries saved before cast was added are fetched again once
+  if (cached && cached.key === key && Array.isArray(cached.cast)) return cached
 
   const title = await new TMDbAPI().getTitle(mediaType, id)
   await writeCache(key, title)
   return title
+}
+
+// A film's TMDb id from its title and year (Anwesh's site has no ids), cached
+// for everyone for 30 days, "no confident match" included. The cache key is
+// hashed: cached_movies keys are at most 50 characters.
+export async function findMovieId(
+  title: string,
+  year: number | null
+): Promise<number | null> {
+  const hash = createHash("sha1")
+    .update(`${title.toLowerCase()}|${year ?? ""}`)
+    .digest("hex")
+  const key = `find:${hash.slice(0, 40)}`
+  const cached = await readCache<{ id: number | null }>(key, MATCH_CACHE_TTL_MS)
+  if (cached) return cached.id
+
+  const tmdb = new TMDbAPI()
+  // Searching with the year first; release years differ by country, so a
+  // miss is retried without it and pickSearchMatch checks the year
+  let results = await tmdb.searchMovies(title, year)
+  let id = pickSearchMatch(results, title, year)
+  if (id === null && year !== null) {
+    results = await tmdb.searchMovies(title, null)
+    id = pickSearchMatch(results, title, year)
+  }
+  await writeCache(key, { id })
+  return id
 }
 
 export interface TitlePoolOptions {

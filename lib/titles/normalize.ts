@@ -34,6 +34,10 @@ export interface RawVideos {
   results?: Maybe<readonly RawVideo[]>
 }
 
+export interface RawCredits {
+  cast?: Maybe<readonly { name?: Maybe<string>; order?: Maybe<number> }[]>
+}
+
 interface RawDetails {
   id: number
   overview?: Maybe<string>
@@ -45,6 +49,7 @@ interface RawDetails {
   tagline?: Maybe<string>
   videos?: Maybe<RawVideos>
   "watch/providers"?: Maybe<RawWatchProviders>
+  credits?: Maybe<RawCredits>
 }
 
 export interface RawMovieDetails extends RawDetails {
@@ -126,6 +131,20 @@ export function trailerFrom(videos: Maybe<RawVideos>): string | null {
   return trailer ? `https://www.youtube.com/watch?v=${trailer.key}` : null
 }
 
+const CAST_SIZE = 5
+
+// Top-billed cast names, in billing order
+export function castFrom(credits: Maybe<RawCredits>): string[] {
+  return (credits?.cast ?? [])
+    .flatMap((c, index) => {
+      const name = text(c?.name)
+      return name ? [{ name, order: c?.order ?? Infinity, index }] : []
+    })
+    .sort((a, b) => a.order - b.order || a.index - b.index)
+    .slice(0, CAST_SIZE)
+    .map(c => c.name)
+}
+
 function shared(mediaType: MediaType, d: RawDetails, region: string) {
   return {
     mediaType,
@@ -139,7 +158,8 @@ function shared(mediaType: MediaType, d: RawDetails, region: string) {
     voteCount: count(d.vote_count) ?? 0,
     tagline: text(d.tagline),
     trailerUrl: trailerFrom(d.videos),
-    providers: providersFrom(d["watch/providers"], region)
+    providers: providersFrom(d["watch/providers"], region),
+    cast: castFrom(d.credits)
   }
 }
 

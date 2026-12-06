@@ -3,8 +3,7 @@
 import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Loader2 } from "lucide-react"
-import { addMoreMovies, endSessionNow } from "@/actions/db/movies-actions"
+import { endSessionNow } from "@/actions/db/movies-actions"
 import type { WatchlistOption } from "@/actions/db/watchlist-actions"
 import { Paper, PaperTitle } from "@/components/store/paper"
 import {
@@ -20,6 +19,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { toast } from "@/hooks/use-toast"
+import type { SessionPreferences } from "@/lib/sessions/preferences"
 import {
   BATCH_SIZE,
   POOL_CAP,
@@ -28,6 +28,7 @@ import {
 } from "@/lib/sessions/progress"
 import { mediaCopy } from "@/lib/titles/copy"
 import type { MediaType } from "@/lib/titles/title"
+import { AddMore } from "./add-more"
 
 interface WaitingCounterProps {
   sessionId: string
@@ -38,6 +39,7 @@ interface WaitingCounterProps {
   progress: { userId: string; remaining: number }[]
   nextStep: NextStep | null
   poolSize: number
+  preferences: SessionPreferences
   goToResults: () => void
 }
 
@@ -52,11 +54,11 @@ export function WaitingCounter({
   progress,
   nextStep,
   poolSize,
+  preferences,
   goToResults
 }: WaitingCounterProps) {
   const router = useRouter()
   const copy = mediaCopy(mediaType)
-  const [adding, setAdding] = useState(false)
   const [ending, setEnding] = useState(false)
 
   // Nothing matched the settings from the start: keep the old copy
@@ -83,61 +85,6 @@ export function WaitingCounter({
   const finishing = nextStep === "finish"
   const shelfFull = poolSize >= POOL_CAP
   const canEndNow = matchMode === "all" && isHost && !finishing
-
-  const addMore = async () => {
-    if (adding) return
-    setAdding(true)
-    try {
-      const result = await addMoreMovies(sessionId)
-      if (!result.isSuccess) {
-        toast({
-          title: "Error",
-          description: result.message,
-          variant: "destructive"
-        })
-        return
-      }
-      const data = result.data
-      if ("reason" in data) {
-        if (data.reason === "exhausted") {
-          toast({
-            title: "Shelf's empty",
-            description: `No more ${copy.plural} match these settings.`
-          })
-        } else if (data.reason === "already-added") {
-          toast({
-            title: "Already restocked",
-            description: `Someone else just added more ${copy.plural}.`
-          })
-        } else if (data.reason === "failed") {
-          toast({
-            title: "Couldn't restock",
-            description: `Loading more ${copy.plural} failed. Try again in a moment.`,
-            variant: "destructive"
-          })
-        } else {
-          toast({
-            title: "Can't add more now",
-            description: "Someone may still be swiping."
-          })
-        }
-      } else {
-        toast({
-          title: "Restocked",
-          description: `${data.added} more ${copy.plural} on the shelf.`
-        })
-      }
-      router.refresh()
-    } catch {
-      toast({
-        title: "Error",
-        description: `Couldn't add more ${copy.plural}. Try again.`,
-        variant: "destructive"
-      })
-    } finally {
-      setAdding(false)
-    }
-  }
 
   const endNow = async () => {
     setEnding(true)
@@ -205,7 +152,7 @@ export function WaitingCounter({
           <p>
             {shelfFull
               ? `That's the whole shelf: ${POOL_CAP} ${copy.plural}. Start a new session to try different settings.`
-              : `Everyone's been through all ${poolSize}. Add ${BATCH_SIZE} more ${copy.plural} and keep swiping.`}
+              : `Everyone's been through all ${poolSize}. Add ${BATCH_SIZE} more ${copy.plural} and keep swiping, with the same rules or new ones.`}
           </p>
         </Paper>
       ) : (
@@ -220,15 +167,13 @@ export function WaitingCounter({
 
       <div className="bg-background sticky bottom-0 mt-auto grid gap-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-6">
         {offerMore && !shelfFull && (
-          <Button size="lg" onClick={addMore} disabled={adding}>
-            {adding ? (
-              <>
-                <Loader2 className="animate-spin" /> Restocking...
-              </>
-            ) : (
-              `Add ${BATCH_SIZE} more`
-            )}
-          </Button>
+          <AddMore
+            sessionId={sessionId}
+            mediaType={mediaType}
+            matchMode={matchMode}
+            preferences={preferences}
+            onAdded={() => router.refresh()}
+          />
         )}
 
         {canEndNow && (

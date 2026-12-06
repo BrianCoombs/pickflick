@@ -26,6 +26,7 @@ export interface Title {
   tagline: string | null // "" → null
   trailerUrl: string | null // first YouTube "Trailer" in appended videos
   providers: TitleProvider[] // US subscription streaming, by display_priority
+  cast: string[] // top-billed, at most 5, from appended credits
 }
 
 // Server actions take whatever the client sends; anything unknown is a movie

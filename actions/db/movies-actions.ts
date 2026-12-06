@@ -37,6 +37,7 @@ import {
 } from "@/lib/sessions/settle"
 import {
   completeSession,
+  matchedIdsFor,
   recordSwipe,
   settleSession
 } from "@/lib/sessions/settle-session"
@@ -494,6 +495,10 @@ async function checkForMatch(
     .where(and(eq(swipes.sessionId, session.id), eq(swipes.movieId, movieId)))
 
   if (!everyoneLiked(session.userIds, movieSwipes)) return { matched: false }
+  // Already matched before "Add more" reopened the session
+  if ((await matchedIdsFor(session.id)).includes(movieId)) {
+    return { matched: false }
+  }
 
   const won = await completeSession(session.id, session.poolVersion, {
     matchedMovieId: movieId,
@@ -778,10 +783,15 @@ export async function updateSessionSettings(
   }
 }
 
-// "Add 50 more": everyone finished the pool and nobody agreed. Any member can
-// press it; the pool_version condition lets only one press count.
+// "Add 50 more": once everyone has finished the pool, or after a match (which
+// reopens the session for swiping). Any member can press it; the
+// pool_version condition lets only one press count. newRules, when given,
+// swaps the filters or watchlists for this batch and later ones; movies or TV
+// and the match mode stay as they are. Nothing resets: earlier swipes and
+// matches stay.
 export async function addMoreMovies(
-  sessionId: string
+  sessionId: string,
+  newRules?: SessionSettingsInput
 ): Promise<ActionState<AddMoreResult>> {
   try {
     const user = await getAuthenticatedUser()
@@ -822,7 +832,6 @@ export async function addMoreMovies(
       !canAddMore({
         status: settled.status,
         done: settled.done,
-        agreedCount: settled.agreedCount,
         poolLength: pool.length
       })
     ) {
@@ -834,13 +843,17 @@ export async function addMoreMovies(
     }
 
     const mediaType = parseMediaType(session.mediaType)
+    // New rules keep the session's media type: one pool is all movies or all TV
+    const preferences = newRules
+      ? parseSettings({ ...newRules, mediaType }).preferences
+      : normalizePreferences(session.preferences, mediaType)
     // A thrown build (TMDb down) or a watchlist that didn't load is a failure
     // worth retrying, not the end of the titles
     let build: PoolBuild | null = null
     try {
       build = await buildPool({
         mediaType,
-        preferences: normalizePreferences(session.preferences, mediaType),
+        preferences,
         memberIds: session.userIds,
         exclude: pool
       })
@@ -867,16 +880,22 @@ export async function addMoreMovies(
       }
     }
 
+    // A matched session goes back to swiping; its matches stay in
+    // match_history and don't count again (see settleDecision)
     const won = await db
       .update(movieSessions)
       .set({
         moviePool: next.pool,
-        poolVersion: session.poolVersion + 1
+        poolVersion: session.poolVersion + 1,
+        status: "started",
+        ...(newRules && build && !("error" in build)
+          ? { preferences: build.preferences }
+          : {})
       })
       .where(
         and(
           eq(movieSessions.id, sessionId),
-          eq(movieSessions.status, "started"),
+          inArray(movieSessions.status, ["started", "completed"]),
           eq(movieSessions.poolVersion, session.poolVersion)
         )
       )

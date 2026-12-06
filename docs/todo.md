@@ -1,147 +1,76 @@
-# Swipe upgrades: TV shows, filters, match modes, resume
+# Friend requests: invite links, add more with new rules, card details, Anwesh's list
 
-The previous plan (stop swiping once the session has a match) is in git history.
+The previous plan (swipe upgrades) is in git history.
 
-Detailed plans, one per area, in `docs/superpowers/plans/`:
-`2026-11-25-tv-shows.md`, `2026-11-25-pool-filters.md`, `2026-11-25-session-settings.md`, `2026-11-25-swipe-card.md`.
+Work happens on branch `feat/flick-requests`. Pure logic gets a failing unit test first (`npm run test:unit`).
+Nothing merges to `main` or touches the production database without Brian's go-ahead.
 
-Pure logic gets a failing unit test first (`npm run test:unit`).
-Work happens on branch `feat/swipe-upgrades`. Nothing merges to `main` or touches the production database without Brian's go-ahead.
+## The seven requests
+
+1. **Join by link.** Copy and Share send a link (`/sessions/join?code=a1b2c3d4`), not just the code. Opening it joins you and drops you in the lobby.
+2. **Add movies after you've agreed, with new rules if you want.** "Add 50 more" also shows once a match is in, so the squad can keep swiping. It can also change the filters or watchlists for the new batch, so there's no need to start over.
+3. **Anwesh's site as a watchlist.** The "Want to Watch" shelf on `blegarchives.anweshbasu.chatgpt.site/movies-tv` becomes a watchlist source that only Anwesh's account has.
+4. **Actors on the back of the box.** The top-billed cast is listed in the back-of-the-box sheet.
+5. ~~**Rotten Tomatoes next to TMDB.**~~ Cut for now (see Decisions).
+6. (Merged into 2: "restart with the same squad and new criteria" is "add more with new rules", not a new session.)
+7. **Details from "Agreed so far".** Tapping a title in the list opens its back of the box.
 
 ## Decisions
 
-- **Session settings live in columns, not in the preferences JSON** (one migration, `0002`):
-  - `media_type` is `movie` or `tv`.
-  - `match_mode` is `first` or `all`.
-  - `pool_version` is a number that goes up each time the pool changes.
-  - `reset_version` is a number that goes up only when the host resets mid-session.
-  - `match_history` gets a unique key on session + movie.
-  - Every column has a default, so existing sessions keep working unchanged.
-- **One title type for movies and shows.** Everything on screen reads a single `Title` type that covers both. The card's length line shows "1h 52m" for movies and "5 seasons · 62 episodes" for TV.
-- **Genres are any-of.** The pool takes movies from any chosen genre, mixed evenly across them, and is never padded with movies outside the filters.
-- **Rating:** Any, 6+ (the default), 7+ or 8+. A minimum vote count is applied behind the scenes.
-- **Where to watch:** US subscription streaming only:
-  - Netflix, Prime Video, Disney+, HBO Max, Hulu, Apple TV, Peacock, Paramount+.
-  - Hidden in watchlist mode.
-- **When does it end?** The host chooses at creation:
-  - "First tape everyone rents" (the default, today's behaviour).
-  - "Swipe them all, then see every match". The results page lists every movie everyone liked once everyone has finished the pool. In this mode the host can also end early.
-- **Add 50 more:**
-  - Appears when everyone has finished the pool and nobody agreed on anything, in either mode.
-  - Any member can press it.
-  - Only one press counts.
-  - The pool can grow to 500 at most.
-- **Read-only "Rental terms" panel.** Lists the session's settings, shown to everyone in the lobby and from the swipe screen.
-- **Session settings button (host).**
-  - Replaces "Choose movies" / "Change movies" in the lobby and on the swipe screen.
-  - One dialog changes everything: Movies or TV, the match mode, and the filters or watchlists.
-  - The new-session page uses the same form.
-  - Media type and match mode can change after creation.
-  - In the lobby, saving just rebuilds the pool.
-  - Mid-session, saving first asks the host to confirm: "This resets everyone's swipes." It then rebuilds the pool, deletes all swipes, and bumps `pool_version` and `reset_version`.
-  - Everyone else gets a notice when `reset_version` goes up: "The host changed the settings and reset the session. Start swiping again." The host doesn't see it.
-  - Non-hosts see the read-only Rental terms instead of the button.
-- **How it works.**
-  - **Lobby:** a "How it works" panel where everyone waits before the start. It covers swiping right to rent and left to pass, and how the session ends in its mode. In all mode that means swiping every title, then seeing the list.
-  - **Swipe screen:** no strip. A "?" icon in the status bar opens the same explanation in a sheet.
-  - **All mode:** an "Agreed so far: N" chip in the status bar opens a sheet listing those titles (poster, title, year).
-  - The poll sends the agreed ids while swiping in all mode. This reverses the earlier "keep matches secret until the end" choice, at Brian's request.
-- **Progress comes from saved swipes.** Refreshing or rejoining puts you on your first unswiped card, and this still works after the pool grows.
+- **Join links** (item 1)
+  - Copy and Share both put the full link on the clipboard. The text keeps the code too, for anyone typing it.
+  - `/sessions/join?code=…` joins on load, with no button press. The code box stays for people who only have the code.
+  - Signed-out visitors go to log in, then come back to the link and join. Today login always lands on `/sessions`, so the login and signup pages need to keep a `next` path. Only same-site paths are allowed, so the link can't send anyone elsewhere.
+- **More after a match** (item 2)
+  - `canAddMore` drops its "nobody agreed yet" rule. Every other rule stays: only once everyone's finished, one press counts, 500 at most.
+  - "First tape everyone rents" sessions end at the first match (status `completed`). After a match, adding more reopens the session for swiping (back to `started`). The first match stays in the history, and the next match is added alongside it.
+  - The add panel has two choices: **Add 50 more** (same rules) and **New rules for the next 50**. The second opens the session settings form with the filters and watchlists only. Movies or TV can't change here, since one session's pool is all one type.
+  - New rules are saved as the session's rules, so the Rental terms panel stays accurate. The next 50 come from them, skipping anything already in the pool.
+  - Nothing resets: earlier swipes and matches stay. This is unlike changing settings mid-swipe today, which resets everyone.
+  - Any member can add with new rules, the same as "Add 50 more" today. One press counts and the 500 cap still applies.
+- **Anwesh's list** (item 3)
+  - New source type `site`. It's only offered to Anwesh Basu's PickFlick account, whose id is set in `lib/watchlists/site-config.ts`.
+  - It reads the page's "Want to Watch" section: the title and year come from each `<h4>`, or the year comes from the poster file name when the heading has none. That's about 21 titles today.
+  - Each title is matched to TMDb by searching the title and year, and the results are cached like Letterboxd's are. Titles with no confident match are skipped.
+  - The parsing is pure, with a unit test against a saved copy of the page.
+  - It joins the same pool logic as Trakt and Letterboxd, and it can be turned off with `SITE_WATCHLIST_ENABLED=false`.
+  - To try it without Anwesh, `SITE_WATCHLIST_TEST_USER_IDS` (comma-separated PickFlick user ids) gives test accounts the list too. It's ignored when `VERCEL_ENV=production`, so it only works locally and on preview deploys.
+- **Cast** (item 4)
+  - TMDb requests add `credits` to `append_to_response`. `Title` gets `cast: string[]`, the first 5 names in billing order.
+  - The sheet shows a "Starring" line under the tagline. Titles cached before this change have no cast, so they show no line until they're fetched again.
+- **Rotten Tomatoes** (item 5): cut for now (Brian, 2026-12-05)
+  - It was built on OMDb, but a real key showed OMDb no longer returns RT scores. Fandango had them removed in 2017, so every title came back "N/A" (only IMDb and Metacritic remain).
+  - Fandango's official RT API isn't open to hobby apps, and reading RT's pages breaks their terms. MDBList (free key, includes RT) is the likeliest way back if it's wanted later.
+  - The badge, the OMDb lookup, and the `imdbId` and `rtScore` fields were removed. The card shows the TMDB rating only, as before.
+- **Details from the list** (item 7)
+  - Rows in `AgreedSoFar` become buttons that open `BackOfTheBox` for that title. `BackOfTheBox` moves out of `swipe-interface.tsx` into `components/store/` so both places can use it.
 
-## Fixes found while planning
+## Todo
 
-- Rejoining a started session by its code is refused today.
-- Any member can change the criteria, which deletes everyone's swipes. Only the host will be able to.
-- A swipe isn't checked against the session's pool.
-- Years show one too low in US time zones (`new Date("2000-01-01")`).
-- Genres overlap on phones: wrapped labels use `leading-none`, and one-word labels overflow fixed columns. Chips replace them.
-- Multiple genres are joined with `,`, which TMDb treats as "has all of them", instead of `|`, "any of them".
-- A short pool gets topped up with popular movies that ignore the filters.
-
-## Steps
-
-### Phase 1: foundation (blocks everything else)
-- [x] 1. `lib/titles/*`: Title type, normalizers, `yearOf`, `titleLengthLabel`, `formatSeasonsEpisodes`, TV genres, copy, with tests
-- [x] 2. Schema columns and the `0002` migration file (generated, not applied)
-- [x] 3. `lib/sessions/preferences.ts` (`normalizePreferences`, `describePreferences`), provider constants, `buildDiscoverParams`, `buildBalancedPool`, with tests
-- [x] 4. `lib/sessions/progress.ts` (`nextCard`, `memberProgress`, `everyoneDone`, `agreedTitles`, `nextStep`, `canAddMore`, `appendBatch`) and `joinDecision`, with tests
-
-### Phase 2: server
-- [x] 5. `tmdb.getTitle` / `discover`, `getEnrichedTitle`, `getTitlePool({ mediaType, prefs, size, exclude })`, watchlist pools with `mediaType` and `exclude`, Trakt shows
-- [x] 6. Actions:
-  - `createMovieSession` takes the media type and match mode.
-  - `updateSessionPreferences` becomes `updateSessionSettings({ mediaType, matchMode, preferences })`. It is host-only, works while the session is active or started, and bumps `reset_version` when started.
-  - `swipeMovie` checks the pool and handles all mode.
-  - New `settleSession`, `addMoreMovies` and `endSessionNow`.
-  - `joinMovieSession` lets members rejoin.
-- [x] 7. The participants poll returns `poolVersion`, `resetVersion` and progress. The hook refreshes when either changes and flags a reset for non-hosts.
-
-### Phase 3: screens (parallel, separate files)
-- [x] 8. Swipe card: `Title`, length line, "Back of the box" sheet for the full description, resume from saved swipes, remount on pool change
-- [x] 9. Shared session settings form, used on the new-session page and in the host's Session settings dialog:
-  - Movies / TV toggle and the "When do we stop?" choice.
-  - A reset confirmation when saving mid-session.
-  - Genre, provider and rating chips.
-  - "Only N match" message.
-- [x] 10. "How it works" in the lobby and behind a "?" on the swipe screen, the agreed-so-far chip and sheet, reset notice for participants, waiting counter (replaces "Out of movies"), Add 50 more, host's End now, all-matches results page, Rental terms panel and settings sheet
-
-### Phase 4: check
-- [x] 11. Unit tests, `tsc`, lint, and a code review of the whole branch
-- [x] 12. Run locally at phone size against a dev database branch (not production):
-  - first mode is unchanged
-  - all mode ends with a list of matches
-  - zero matches, then add more
-  - refresh and rejoin resume
-  - a whole TV session
-
-### Ship (needs Brian)
-- [ ] 13. Apply the `0002` migration to production, then merge and deploy
+- [x] 1. Join links: `?code=` auto-join, Copy and Share send the link, `next` kept through login and signup
+- [x] 2. More after a match: `canAddMore` test and change, reopen a completed session on add, show the button after a match, optional new filters or watchlists on `addMoreMovies` (saved to the session, no reset)
+- [x] 3. Cast: `credits` in TMDb requests, `cast` in `normalize` (fixtures and test), "Starring" line in the sheet
+- [x] 4. ~~Rotten Tomatoes~~: built, then cut (OMDb has no RT scores)
+- [x] 5. Details from the list: move `BackOfTheBox`, rows open it
+- [x] 6. Anwesh's site: parser and test, TMDb matching with cache, `site` source gated to `ANWESH_USER_ID`, settings row
+- [x] 7. `npm run types`, `npm run lint`, `npm run test:unit`, then check every screen at phone size in the dev server
+- [x] 8. Review section below
 
 ## Review
 
-Built by subagents in four phases. Each phase was planned first; the files are in `docs/superpowers/plans/`, and `2026-11-25-phase3-contracts.md` holds the screen contracts.
+All requests but Rotten Tomatoes (cut) are on `feat/flick-requests`, one commit per feature. `next build` and lint pass, and 298 unit tests pass.
 
-### What changed
-- **Foundation (`lib/`):**
-  - `lib/titles` gives one `Title` shape for movies and TV, with the "1h 52m" and "N seasons · N episodes" labels, TV genres and copy for each media type.
-  - `lib/sessions/preferences` reads filter preferences, including the shapes saved by old sessions.
-  - `lib/api` builds genre-balanced pools with TMDb discover.
-  - `lib/sessions/progress` and `settle` decide the next card, who's done, what's agreed, whether "add more" is allowed and how a session completes.
-- **Migration `0002`:** adds `media_type`, `match_mode`, `pool_version`, `reset_version`, and a unique match per session. It only adds things. It is not applied to production yet.
-- **Server:**
-  - **Settings:** `updateSessionSettings` (host only) replaces the old criteria action. Mid-session it rebuilds the pool, clears swipes and bumps both versions.
-  - **Swiping:** swipes lock the session row and are refused after a reset. First-match and all-matches completion both go through one versioned `completeSession`.
-  - **New actions:** `addMoreMovies`, `endSessionNow`, and rejoining.
-  - **Poll:** reports progress, agreed-so-far and the versions.
-- **Screens:**
-  - **Swipe card:** resumes from saved swipes, shows the length line, the "Back of the box" sheet and BOX SET for TV.
-  - **Status bar:** agreed so far, the "?" button, and Session settings for the host or Rental terms for everyone else.
-  - **Other screens:** the waiting counter with Add 50 more / End now, the reset notice, the all-matches results, a lobby with How it works and Rental terms, one settings form for new sessions and the host's dialog, and started sessions listed on /sessions.
+**Checked in the app** at phone size (390px) in Chrome, signed in as Brian, against a throwaway Neon branch of production (deleted afterwards). Cassidy's side was simulated in SQL.
 
-### Concepts used
-- **Optimistic concurrency.** Every change to the pool bumps `pool_version`. Completing a session, adding more, or resetting only succeeds if the version it read is still current (`UPDATE … WHERE pool_version = v`). If two people press Add 50 more, exactly one wins.
-- **Row lock.** A swipe takes a shared lock on the session row (`FOR SHARE`). The host's reset takes a conflicting lock, so a swipe can't land in the middle of a reset.
-- **Keyed remount.** In React, changing a component's `key` throws away its state. The deck is keyed so that a new pool gives everyone a fresh deck.
-- **Derived progress.** There's no stored "current card"; it's worked out from the saved swipes. That makes refresh and rejoin work for free.
-
-### Checked
-- 269 unit tests pass, `tsc` and eslint are clean, and `next build` passes.
-- Two independent reviewers (server and screens) went over the branch. Their findings were fixed in `ca6f75e`, including:
-  - a title that failed to load could strand a session
-  - reset races
-  - `createMovieSession` accepted other users' ids
-  - a redirect loop
-  - dead code
-- **Local run** at phone size (390px) in Chrome, signed in as Brian, against a local Postgres with all migrations applied. A second member was simulated in SQL.
-  - All-matches mode: agreed-so-far went 0→2→3, resume after refresh landed on card 5, and the last swipe went to the results page (3 agreed, sorted by rating).
-  - TV first-match mode: the BOX SET card, the waiting counter, then Add 50 more → 51/100.
-  - The non-host sees only ? and Rental terms. The reset notice appears for the non-host.
-  - Host Session settings mid-session: the confirm appears, then the session switches to Movies/all with a new pool and swipes cleared.
-  - Fixed during the run: the card's length line was cut off at phone width, so "Back of the box" moved onto the title row.
-- **Production (read-only):** `match_history` has no duplicate rows, so the unique constraint in `0002` will apply.
+- **Join links.** Signed out, an invite link goes to `/login?next=…`, and the Sign up link keeps it. Signed in, opening Cassidy's invite link joined her session and landed in the lobby. "Copy invite link" shows "Link copied".
+- **First tape everyone rents.** A match on The Matrix showed "Keep swiping?" with both buttons. "New rules for the next 50" showed only the filters and watchlists. With Comedy picked, the session reopened at 100 titles, all 50 new ones comedies, with the rules saved and The Matrix still in the history. A second match (Ebenezer) then completed it again, and both are in the history.
+- **Swipe them all.** No add buttons while Cassidy was still swiping. Once she finished, the results page had "Keep swiping?", and "Add 50 more" reopened it at 53 titles.
+- **Agreed so far.** Tapping The Matrix in the list opened its back of the box.
+- **Cast.** "Starring" shows the top five names on the back of the box.
+- **Anwesh's site.** Run as a script on the branch: Anwesh's sources are Letterboxd and the site, and the site builds a 19-film pool (about 0.2 s once cached). Brian has no site source, and a pool asking for his fails as "not linked". Brian's settings page shows no Watch desk row.
 
 ### Not done or not verified
-- No real two-phone session yet: the second member was simulated in the database.
-- The Trakt shows watchlist shape comes from Trakt's docs and hasn't been checked against a real account.
-- The new-session page still offers watchlists only once friends join (the same as before).
-- A title that fails to load shows as a placeholder card ("Tape #id").
+
+- Anwesh's screens were seen through a test account (Brian's, via `SITE_WATCHLIST_TEST_USER_IDS` on a throwaway Neon branch, since deleted): the "Anwesh's watch desk" row in settings, the "Watch desk" chip in the session's watchlist picker, and a 19-film session built from it alone, every title matched correctly. Not yet seen with Anwesh himself in a session, where the chip shows under his name.
+- No real two-phone session: the second member was simulated in the database.
+- Nothing is merged to `main` or pushed.

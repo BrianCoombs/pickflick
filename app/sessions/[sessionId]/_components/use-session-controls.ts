@@ -7,6 +7,7 @@ import {
   startMovieSession
 } from "@/actions/db/movies-actions"
 import { toast } from "@/hooks/use-toast"
+import { inviteUrl } from "@/lib/auth/next-path"
 
 // Start, delete, copy and share for a session, shared by the lobby and the
 // swipe screen
@@ -64,14 +65,19 @@ export function useSessionControls(sessionId: string) {
     }
   }
 
-  const copyCode = async () => {
+  // Copy puts the invite link on the clipboard; opening it joins the session
+  const copyLink = async () => {
+    const link = inviteUrl(window.location.origin, shortCode)
     try {
-      await navigator.clipboard.writeText(shortCode)
-      toast({ title: "Copied", description: `Session code ${shortCode}` })
+      await navigator.clipboard.writeText(link)
+      toast({
+        title: "Link copied",
+        description: `Opening it joins ${shortCode}`
+      })
     } catch {
       toast({
         title: "Error",
-        description: "Couldn't copy the code",
+        description: "Couldn't copy the link",
         variant: "destructive"
       })
     }
@@ -80,14 +86,14 @@ export function useSessionControls(sessionId: string) {
   const shareSession = async () => {
     const shareData = {
       title: "Join my PickFlick session",
-      text: `Join my PickFlick session with code ${shortCode}`,
-      url: `${window.location.origin}/sessions/join`
+      text: `Join my PickFlick session (code ${shortCode})`,
+      url: inviteUrl(window.location.origin, shortCode)
     }
     try {
       if (navigator.share && navigator.canShare?.(shareData)) {
         await navigator.share(shareData)
       } else {
-        await copyCode()
+        await copyLink()
       }
     } catch (error) {
       if (error instanceof Error && error.name !== "AbortError") {
@@ -106,7 +112,7 @@ export function useSessionControls(sessionId: string) {
     starting,
     startSession,
     deleteSession,
-    copyCode,
+    copyLink,
     shareSession
   }
 }

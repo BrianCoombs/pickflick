@@ -2,7 +2,7 @@ import { buildWatchlistPool } from "./pool"
 
 export interface WatchlistSourceRef {
   userId: string
-  sourceType: "trakt" | "letterboxd"
+  sourceType: "trakt" | "letterboxd" | "site"
 }
 
 export type WatchlistResult =

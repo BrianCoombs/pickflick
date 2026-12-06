@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
 import {
+  castFrom,
   movieToTitle,
   providersFrom,
   trailerFrom,
@@ -201,4 +202,36 @@ test("trailerFrom has none without a YouTube trailer", () => {
   assert.equal(trailerFrom({ results: [] }), null)
   assert.equal(trailerFrom(undefined), null)
   assert.equal(trailerFrom(null), null)
+})
+
+// Cast (credits are appended to the request)
+
+test("cast is the first five names in billing order", () => {
+  const cast = castFrom({
+    cast: [
+      { name: "Third", order: 2 },
+      { name: "First", order: 0 },
+      { name: "", order: 1 },
+      { name: "Second", order: 1 },
+      { name: "Fourth", order: 3 },
+      { name: "Fifth", order: 4 },
+      { name: "Sixth", order: 5 },
+      { name: null, order: 6 }
+    ]
+  })
+  assert.deepEqual(cast, ["First", "Second", "Third", "Fourth", "Fifth"])
+})
+
+test("no credits means no cast", () => {
+  assert.deepEqual(castFrom(null), [])
+  assert.deepEqual(castFrom({ cast: null }), [])
+})
+
+test("titles carry their cast", () => {
+  const title = movieToTitle({
+    id: 603,
+    title: "The Matrix",
+    credits: { cast: [{ name: "Keanu Reeves", order: 0 }] }
+  })
+  assert.deepEqual(title.cast, ["Keanu Reeves"])
 })

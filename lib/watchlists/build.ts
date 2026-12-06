@@ -1,9 +1,9 @@
 /*
 <ai_context>
 Builds a session's movie or TV pool from the selected people's watchlists,
-fetched live from Trakt and Letterboxd every time. Letterboxd only lists
-films, so TV pools skip it, and so does every pool when LETTERBOXD_ENABLED is
-"false".
+fetched live from Trakt, Letterboxd and Anwesh's site every time. Letterboxd
+and the site only list films, so TV pools skip them, and every pool skips
+Letterboxd when LETTERBOXD_ENABLED is "false".
 </ai_context>
 */
 
@@ -15,6 +15,7 @@ import {
 import { allowedSourceTypes } from "../titles/sources"
 import type { MediaType } from "../titles/title"
 import { getLetterboxdWatchlistTmdbIds, letterboxdEnabled } from "./letterboxd"
+import { getSiteWatchlistTmdbIds } from "./site"
 import { getSourcesForUsers, getValidTraktToken } from "./sources"
 import { getTraktWatchlistTmdbIds } from "./trakt"
 
@@ -58,6 +59,9 @@ export async function buildPoolFromWatchlists(
     if (source.sourceType === "trakt") {
       const token = await getValidTraktToken(source.userId, redirectUri)
       return getTraktWatchlistTmdbIds(token, mediaType)
+    }
+    if (source.sourceType === "site") {
+      return getSiteWatchlistTmdbIds(deadline)
     }
     return getLetterboxdWatchlistTmdbIds(link.username, deadline)
   }

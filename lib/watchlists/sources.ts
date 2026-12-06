@@ -8,10 +8,12 @@ Server-only: Trakt rows hold OAuth tokens.
 import { db } from "@/db/db"
 import { userMovieSources, type SelectUserMovieSource } from "@/db/schema"
 import { and, eq, inArray } from "drizzle-orm"
+import { hasSiteWatchlist, SITE_WATCHLIST } from "./site-config"
 import { needsRefresh } from "./tokens"
 import { refreshTraktToken } from "./trakt"
 
-export type SourceType = "trakt" | "letterboxd"
+// "site" is Anwesh's own page: never stored, added for his account only
+export type SourceType = "trakt" | "letterboxd" | "site"
 
 export interface LinkedSource {
   userId: string
@@ -32,12 +34,21 @@ function toLinked(row: SelectUserMovieSource): LinkedSource {
   }
 }
 
+// Anwesh's site, for the one account that has it
+function siteSourcesFor(userIds: string[]): LinkedSource[] {
+  return userIds.filter(hasSiteWatchlist).map(userId => ({
+    userId,
+    sourceType: "site" as const,
+    username: SITE_WATCHLIST.label
+  }))
+}
+
 export async function getUserSources(userId: string): Promise<LinkedSource[]> {
   const rows = await db
     .select()
     .from(userMovieSources)
     .where(eq(userMovieSources.userId, userId))
-  return rows.map(toLinked)
+  return [...rows.map(toLinked), ...siteSourcesFor([userId])]
 }
 
 export async function getSourcesForUsers(
@@ -48,7 +59,7 @@ export async function getSourcesForUsers(
     .select()
     .from(userMovieSources)
     .where(inArray(userMovieSources.userId, userIds))
-  return rows.map(toLinked)
+  return [...rows.map(toLinked), ...siteSourcesFor(userIds)]
 }
 
 export async function upsertSource(source: {

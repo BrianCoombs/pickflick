@@ -52,7 +52,7 @@ export function Lobby({
     starting,
     startSession,
     deleteSession,
-    copyCode,
+    copyLink,
     shareSession
   } = useSessionControls(sessionId)
   // Read after mount so server and client render the same HTML
@@ -88,9 +88,9 @@ export function Lobby({
           </span>
           <div className="flex">
             <button
-              onClick={copyCode}
+              onClick={copyLink}
               className="flex size-11 items-center justify-center"
-              aria-label="Copy code"
+              aria-label="Copy invite link"
             >
               <Copy className="size-5" />
             </button>

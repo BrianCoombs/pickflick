@@ -47,30 +47,41 @@ export interface SettleDecision {
 // - all mode, once everyone has swiped every title and something was agreed
 // - first mode, as soon as a title is agreed. swipeMovie normally gets there
 //   first; this catches a match whose swipe saved but whose request failed.
+// matchedIds are titles already in match_history: after "Add more" reopens a
+// matched session, first mode waits for a new match instead of re-finding
+// the old one. All mode finishes with old and new matches together.
 export function settleDecision({
   matchMode,
   status,
   userIds,
   pool,
-  swipes
+  swipes,
+  matchedIds = []
 }: {
   matchMode: MatchMode
   status: string
   userIds: string[]
   pool: number[]
   swipes: SwipeRow[]
+  matchedIds?: string[]
 }): SettleDecision {
   const progress = memberProgress(userIds, pool, swipes)
   const done = everyoneDone(userIds, pool, swipes)
   const agreed = agreedTitles(userIds, pool, swipes)
-  const step = nextStep(matchMode, done, agreed.length)
+  const matched = new Set(matchedIds.map(String))
+  const fresh = agreed.filter(id => !matched.has(id))
+  const step = nextStep(
+    matchMode,
+    done,
+    matchMode === "first" ? fresh.length : agreed.length
+  )
 
   let completion: Completion | null = null
   if (status === "started") {
     if (matchMode === "all" && step === "finish") {
       completion = { matchedMovieId: null, movieIds: agreed }
-    } else if (matchMode === "first" && agreed.length > 0) {
-      completion = { matchedMovieId: agreed[0], movieIds: [agreed[0]] }
+    } else if (matchMode === "first" && fresh.length > 0) {
+      completion = { matchedMovieId: fresh[0], movieIds: [fresh[0]] }
     }
   }
 

@@ -14,6 +14,7 @@ import { Trash2 } from "lucide-react"
 import { swipeMovie } from "@/actions/db/movies-actions"
 import type { WatchlistOption } from "@/actions/db/watchlist-actions"
 import { AgreedSoFar } from "@/components/store/agreed-so-far"
+import { BackOfTheBox } from "@/components/store/back-of-the-box"
 import { HowItWorksButton } from "@/components/store/how-it-works"
 import { Paper } from "@/components/store/paper"
 import { ResetNotice } from "@/components/store/reset-notice"
@@ -31,13 +32,6 @@ import {
   AlertDialogTrigger
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
-import {
-  Sheet,
-  SheetClose,
-  SheetContent,
-  SheetDescription,
-  SheetTitle
-} from "@/components/ui/sheet"
 import { toast } from "@/hooks/use-toast"
 import { TMDbAPI } from "@/lib/api/tmdb"
 import {
@@ -53,7 +47,7 @@ import {
 } from "@/lib/sessions/progress"
 import { swipeKeyDirection } from "@/lib/store/keys"
 import { swipeDecision } from "@/lib/store/swipe"
-import { boxBackLine, cardMetaLine, titlesForIds } from "@/lib/titles/card"
+import { cardMetaLine, titlesForIds } from "@/lib/titles/card"
 import { mediaCopy } from "@/lib/titles/copy"
 import type { MediaType, Title } from "@/lib/titles/title"
 import { Lobby } from "./lobby"
@@ -370,6 +364,7 @@ function Swiper({
           progress={progress}
           nextStep={nextStep}
           poolSize={poolSize}
+          preferences={preferences}
           goToResults={goToResults}
         />
       </div>
@@ -500,52 +495,5 @@ function Swiper({
         onOpenChange={open => setExpandedKey(open ? current.key : null)}
       />
     </div>
-  )
-}
-
-// The full description, like reading the back of a rental case. A bottom
-// sheet, so it covers the poster and buttons instead of pushing the layout.
-function BackOfTheBox({
-  title,
-  kind,
-  open,
-  onOpenChange
-}: {
-  title: Title
-  kind: string
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}) {
-  const line = boxBackLine(title)
-  return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent
-        side="bottom"
-        className="bg-store-paper text-store-navy border-store-navy shadow-offset-black mx-auto flex max-h-[70dvh] max-w-md flex-col gap-0 rounded-none border-t-2 border-dashed p-0"
-      >
-        <div className="overflow-y-auto px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-5">
-          <SheetTitle className="font-display text-store-navy pr-8 text-xl leading-tight">
-            {title.name}
-          </SheetTitle>
-          {title.tagline && (
-            <p className="font-marker text-store-red-ink mt-1 text-base">
-              {title.tagline}
-            </p>
-          )}
-          <SheetDescription className="sr-only">
-            The full description of this {kind}
-          </SheetDescription>
-          {line && <p className="mt-2 text-xs">{line}</p>}
-          {title.overview && (
-            <p className="mt-3 text-sm leading-relaxed">{title.overview}</p>
-          )}
-          <SheetClose asChild>
-            <Button variant="default" className="mt-4 w-full">
-              Put it back
-            </Button>
-          </SheetClose>
-        </div>
-      </SheetContent>
-    </Sheet>
   )
 }

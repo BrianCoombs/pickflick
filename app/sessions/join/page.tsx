@@ -1,7 +1,7 @@
 "use client"
 
-import { useState } from "react"
-import { useRouter } from "next/navigation"
+import { Suspense, useEffect, useRef, useState } from "react"
+import { useRouter, useSearchParams } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -10,15 +10,38 @@ import { joinMovieSession } from "@/actions/db/movies-actions"
 import { toast } from "@/hooks/use-toast"
 import Link from "next/link"
 
+// useSearchParams needs a Suspense boundary for the static build
 export default function JoinSessionPage() {
+  return (
+    <Suspense>
+      <JoinSession />
+    </Suspense>
+  )
+}
+
+// An invite link (/sessions/join?code=a1b2c3d4) joins as soon as it opens;
+// the form is for people who only have the code
+function JoinSession() {
   const router = useRouter()
-  const [sessionCode, setSessionCode] = useState("")
-  const [loading, setLoading] = useState(false)
+  const linkCode = useSearchParams().get("code")?.trim() ?? ""
+  const [sessionCode, setSessionCode] = useState(linkCode)
+  const [loading, setLoading] = useState(Boolean(linkCode))
+  const triedLink = useRef(false)
+
+  useEffect(() => {
+    if (!linkCode || triedLink.current) return
+    triedLink.current = true
+    void join(linkCode)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkCode])
 
   const handleJoinSession = async (e: React.FormEvent) => {
     e.preventDefault()
+    await join(sessionCode.trim())
+  }
 
-    if (!sessionCode.trim()) {
+  const join = async (code: string) => {
+    if (!code) {
       toast({
         title: "Error",
         description: "Please enter a session code",
@@ -30,7 +53,7 @@ export default function JoinSessionPage() {
     setLoading(true)
 
     try {
-      const result = await joinMovieSession(sessionCode.trim())
+      const result = await joinMovieSession(code)
 
       if (result.isSuccess && result.data) {
         toast({
@@ -62,6 +85,10 @@ export default function JoinSessionPage() {
         Join with
         <br />a code
       </h1>
+
+      {loading && linkCode && (
+        <p className="text-store-mist mb-4 text-sm">Joining {linkCode}...</p>
+      )}
 
       <Card>
         <CardContent className="pt-6">

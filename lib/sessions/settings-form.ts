@@ -35,10 +35,11 @@ export interface SettingsFormState {
   sources: string[] // sourceKey(userId, sourceType)
 }
 
-const SOURCE_TYPES: readonly SourceType[] = ["trakt", "letterboxd"]
+const SOURCE_TYPES: readonly SourceType[] = ["trakt", "letterboxd", "site"]
 const SOURCE_LABELS: Record<SourceType, string> = {
   trakt: "Trakt",
-  letterboxd: "Letterboxd"
+  letterboxd: "Letterboxd",
+  site: "Watch desk"
 }
 
 export const sourceKey = (userId: string, sourceType: string) =>

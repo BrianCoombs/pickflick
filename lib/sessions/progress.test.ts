@@ -231,25 +231,25 @@ test("not done keeps swiping in either mode", () => {
 const ready = {
   status: "started",
   done: true,
-  agreedCount: 0,
   poolLength: 50
 }
 
-test("more can be added once everyone is done and nothing was agreed", () => {
+test("more can be added once everyone is done", () => {
   assert.equal(canAddMore(ready), true)
 })
 
-test("no more once the session is completed or still in the lobby", () => {
-  assert.equal(canAddMore({ ...ready, status: "completed" }), false)
+test("more can be added after a match, even before everyone is done", () => {
+  assert.equal(canAddMore({ ...ready, status: "completed" }), true)
+  assert.equal(canAddMore({ ...ready, status: "completed", done: false }), true)
+})
+
+test("no more while still in the lobby or after the session expired", () => {
   assert.equal(canAddMore({ ...ready, status: "active" }), false)
+  assert.equal(canAddMore({ ...ready, status: "expired" }), false)
 })
 
 test("no more while someone is still swiping", () => {
   assert.equal(canAddMore({ ...ready, done: false }), false)
-})
-
-test("no more once anything was agreed", () => {
-  assert.equal(canAddMore({ ...ready, agreedCount: 1 }), false)
 })
 
 test("no more once the pool is at the cap", () => {

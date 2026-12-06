@@ -19,7 +19,11 @@ const ENDINGS = {
   all: "Swipe them all, see every match"
 } as const
 
-const SOURCE_NAMES = { trakt: "Trakt", letterboxd: "Letterboxd" } as const
+const SOURCE_NAMES = {
+  trakt: "Trakt",
+  letterboxd: "Letterboxd",
+  site: "Watch desk"
+} as const
 
 const ANY = "Any"
 

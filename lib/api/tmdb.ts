@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { movieToTitle, tvToTitle } from "../titles/normalize"
 import type { MediaType, Title } from "../titles/title"
+import type { SearchResult } from "../watchlists/site-parse"
 
 const TMDB_BASE_URL = "https://api.themoviedb.org/3"
 const TMDB_IMAGE_BASE_URL = "https://image.tmdb.org/t/p"
@@ -52,6 +53,17 @@ const WatchProvidersSchema = z.object({
   )
 })
 
+const CreditsSchema = z.object({
+  cast: lenient(
+    z.array(
+      z.object({
+        name: lenient(z.string()),
+        order: lenient(z.number())
+      })
+    )
+  )
+})
+
 const TitleDetailsSchema = z.object({
   id: z.number(),
   overview: lenient(z.string()),
@@ -63,7 +75,8 @@ const TitleDetailsSchema = z.object({
   tagline: lenient(z.string()),
   status: lenient(z.string()),
   videos: lenient(VideosSchema),
-  "watch/providers": lenient(WatchProvidersSchema)
+  "watch/providers": lenient(WatchProvidersSchema),
+  credits: lenient(CreditsSchema)
 })
 
 export const MovieTitleDetailsSchema = TitleDetailsSchema.extend({
@@ -82,6 +95,19 @@ export const TvDetailsSchema = TitleDetailsSchema.extend({
 })
 
 export type TvDetails = z.infer<typeof TvDetailsSchema>
+
+const SearchPageSchema = z.object({
+  results: lenient(
+    z.array(
+      z.object({
+        id: lenient(z.number()),
+        title: lenient(z.string()),
+        release_date: lenient(z.string()),
+        vote_count: lenient(z.number())
+      })
+    )
+  )
+})
 
 const DiscoverPageSchema = z.object({
   results: lenient(z.array(z.object({ id: lenient(z.number()) }))),
@@ -130,15 +156,29 @@ export class TMDbAPI {
     return response.json()
   }
 
-  // One title, movie or TV, with trailer and streaming providers in the same
-  // call. Ids are per media type: /movie/42009 isn't /tv/42009
+  // One title, movie or TV, with trailer, streaming providers and cast in
+  // the same call. Ids are per media type: /movie/42009 isn't /tv/42009
   async getTitle(mediaType: MediaType, id: number): Promise<Title> {
     const data = await this.fetch<unknown>(`/${mediaType}/${id}`, {
-      append_to_response: "videos,watch/providers"
+      append_to_response: "videos,watch/providers,credits"
     })
     return mediaType === "tv"
       ? tvToTitle(TvDetailsSchema.parse(data))
       : movieToTitle(MovieTitleDetailsSchema.parse(data))
+  }
+
+  // GET /search/movie: the first page of films matching a title, optionally
+  // narrowed to a release year
+  async searchMovies(
+    query: string,
+    year: number | null
+  ): Promise<SearchResult[]> {
+    const params: Record<string, string> = { query, include_adult: "false" }
+    if (year !== null) params.year = String(year)
+    const data = SearchPageSchema.parse(
+      await this.fetch<unknown>("/search/movie", params)
+    )
+    return data.results ?? []
   }
 
   // GET /discover/{movie|tv} with a query from buildDiscoverParams. Returns
