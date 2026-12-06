@@ -43,6 +43,8 @@ export function WatchlistSources({
 
   const trakt = sources.find(s => s.sourceType === "trakt")
   const letterboxd = sources.find(s => s.sourceType === "letterboxd")
+  // Anwesh's own site: always linked for his account, nobody else's
+  const site = sources.find(s => s.sourceType === "site")
 
   const disconnect = (sourceType: SourceType) =>
     startTransition(async () => {
@@ -125,6 +127,16 @@ export function WatchlistSources({
             </Button>
           )}
         </section>
+
+        {site && (
+          <section className="border-store-navy border-2 border-dashed p-3">
+            <h3 className="font-display">{site.username}</h3>
+            <p className="text-sm text-neutral-600">
+              Linked to your account. Your site&apos;s Want to Watch shelf
+              (movies) can fill a session&apos;s pool.
+            </p>
+          </section>
+        )}
 
         {letterboxdEnabled && (
           <section className="border-store-navy space-y-3 border-2 border-dashed p-3">

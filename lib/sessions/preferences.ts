@@ -44,7 +44,7 @@ export function defaultFilterPreferences(): FilterPreferences {
 }
 
 const MIN_YEAR = 1900
-const SOURCE_TYPES: readonly string[] = ["trakt", "letterboxd"]
+const SOURCE_TYPES: readonly string[] = ["trakt", "letterboxd", "site"]
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)

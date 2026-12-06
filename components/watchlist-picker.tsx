@@ -9,7 +9,11 @@ import { mediaCopy } from "@/lib/titles/copy"
 import { allowedSourceTypes } from "@/lib/titles/sources"
 import type { MediaType } from "@/lib/titles/title"
 
-const SOURCE_LABELS = { trakt: "Trakt", letterboxd: "Letterboxd" } as const
+const SOURCE_LABELS = {
+  trakt: "Trakt",
+  letterboxd: "Letterboxd",
+  site: "Watch desk"
+} as const
 
 interface WatchlistPickerProps {
   options: WatchlistOption[]

@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto"
+import { pickSearchMatch } from "@/lib/watchlists/site-parse"
 import { fetchRtScore, rtCacheKey } from "./omdb"
 import { TMDbAPI } from "./tmdb"
 import { buildBalancedPool } from "./balanced-pool"
@@ -69,6 +71,33 @@ export async function getEnrichedTitle(
   title.rtScore = await getRtScore(title.imdbId)
   await writeCache(key, title)
   return title
+}
+
+// A film's TMDb id from its title and year (Anwesh's site has no ids), cached
+// for everyone for 30 days, "no confident match" included. The cache key is
+// hashed: cached_movies keys are at most 50 characters.
+export async function findMovieId(
+  title: string,
+  year: number | null
+): Promise<number | null> {
+  const hash = createHash("sha1")
+    .update(`${title.toLowerCase()}|${year ?? ""}`)
+    .digest("hex")
+  const key = `find:${hash.slice(0, 40)}`
+  const cached = await readCache<{ id: number | null }>(key, RT_CACHE_TTL_MS)
+  if (cached) return cached.id
+
+  const tmdb = new TMDbAPI()
+  // Searching with the year first; release years differ by country, so a
+  // miss is retried without it and pickSearchMatch checks the year
+  let results = await tmdb.searchMovies(title, year)
+  let id = pickSearchMatch(results, title, year)
+  if (id === null && year !== null) {
+    results = await tmdb.searchMovies(title, null)
+    id = pickSearchMatch(results, title, year)
+  }
+  await writeCache(key, { id })
+  return id
 }
 
 // One OMDb call per title for everyone, cached under "rt:tt0133093" for 30
