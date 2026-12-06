@@ -9,6 +9,7 @@ import {
   shortPoolMessage,
   sourceKey,
   switchMediaType,
+  switchPoolMode,
   toggleIn,
   toSettings,
   usableSources,
@@ -66,7 +67,8 @@ test("saved watchlists start in watchlist mode with their keys", () => {
   })
   assert.equal(state.poolMode, "watchlists")
   assert.deepEqual(state.sources, ["u1:trakt"])
-  assert.equal(state.minRating, 6) // filter defaults behind the switch
+  assert.equal(state.minRating, 0) // watchlist filters start at Any
+  assert.equal(state.otherFilters.minRating, 6) // filter defaults behind the switch
 })
 
 test("genres that don't belong to the media type are dropped", () => {
@@ -110,8 +112,10 @@ test("switching to TV keeps Letterboxd picks for the way back", () => {
 
 test("usable sources only count lists the media type can use", () => {
   const state = {
-    ...initialFormState({ ...movieDefaults, mediaType: "tv" }),
-    poolMode: "watchlists" as const,
+    ...switchPoolMode(
+      initialFormState({ ...movieDefaults, mediaType: "tv" }),
+      "watchlists"
+    ),
     sources: ["u1:letterboxd"]
   }
   assert.deepEqual(usableSources(state), [])
@@ -181,8 +185,7 @@ test("years typed backwards are swapped", () => {
 
 test("watchlist mode sends the picked sources", () => {
   const state = {
-    ...initialFormState(movieDefaults),
-    poolMode: "watchlists" as const,
+    ...switchPoolMode(initialFormState(movieDefaults), "watchlists"),
     sources: ["u1:trakt", "u2:letterboxd"]
   }
   assert.deepEqual(toSettings(state).preferences, {
@@ -196,8 +199,10 @@ test("watchlist mode sends the picked sources", () => {
 
 test("watchlist mode for TV never sends Letterboxd", () => {
   const state = {
-    ...initialFormState({ ...movieDefaults, mediaType: "tv" }),
-    poolMode: "watchlists" as const,
+    ...switchPoolMode(
+      initialFormState({ ...movieDefaults, mediaType: "tv" }),
+      "watchlists"
+    ),
     sources: ["u1:trakt", "u2:letterboxd"]
   }
   assert.deepEqual(toSettings(state).preferences, {
@@ -291,5 +296,88 @@ test("failed watchlists are named after their owners", () => {
       ]
     ),
     ["Cass's Trakt", "Someone's Letterboxd", "Your Trakt"]
+  )
+})
+
+// pool modes, watchlist filters, hiding watched
+
+test("each pool mode keeps its own filters", () => {
+  let state = initialFormState(movieDefaults)
+  state = { ...state, genres: [28], minRating: 7 }
+  state = switchPoolMode(state, "watchlists")
+  assert.deepEqual(state.genres, [])
+  assert.equal(state.minRating, 0)
+  state = { ...state, genres: [35] }
+  state = switchPoolMode(state, "filters")
+  assert.deepEqual(state.genres, [28])
+  assert.equal(state.minRating, 7)
+  state = switchPoolMode(state, "watchlists")
+  assert.deepEqual(state.genres, [35])
+})
+
+test("switching to the same pool mode changes nothing", () => {
+  const state = initialFormState(movieDefaults)
+  assert.equal(switchPoolMode(state, "filters"), state)
+})
+
+test("switching media type clears both modes' genres", () => {
+  const state = switchMediaType(
+    {
+      ...initialFormState(movieDefaults),
+      genres: [28],
+      otherFilters: {
+        ...initialFormState(movieDefaults).otherFilters,
+        genres: [35]
+      }
+    },
+    "tv"
+  )
+  assert.deepEqual(state.genres, [])
+  assert.deepEqual(state.otherFilters.genres, [])
+})
+
+test("watchlist mode sends filters with the lists", () => {
+  const state = {
+    ...switchPoolMode(initialFormState(movieDefaults), "watchlists"),
+    sources: ["u1:trakt"],
+    genres: [35],
+    minRating: 7 as const,
+    maxYear: "1999"
+  }
+  assert.deepEqual(toSettings(state).preferences, {
+    mode: "watchlists",
+    sources: [{ userId: "u1", sourceType: "trakt" }],
+    filters: { genres: [35], maxYear: 1999, minRating: 7, providers: [] }
+  })
+})
+
+test("saved watchlist filters fill the form", () => {
+  const state = initialFormState({
+    mediaType: "movie",
+    matchMode: "first",
+    preferences: {
+      mode: "watchlists",
+      sources: [{ userId: "u1", sourceType: "trakt" }],
+      filters: { genres: [27], minRating: 6, providers: ["netflix"] }
+    }
+  })
+  assert.deepEqual(state.genres, [27])
+  assert.equal(state.minRating, 6)
+  assert.deepEqual(state.providers, ["netflix"])
+})
+
+test("hide watched is sent in both modes and read back", () => {
+  const filters = { ...initialFormState(movieDefaults), hideWatched: true }
+  assert.equal(toSettings(filters).preferences.hideWatched, true)
+  const lists = {
+    ...switchPoolMode(filters, "watchlists"),
+    sources: ["u1:trakt"]
+  }
+  const settings = toSettings(lists)
+  assert.equal(settings.preferences.hideWatched, true)
+  assert.equal(initialFormState(settings).hideWatched, true)
+  assert.equal(
+    toSettings(initialFormState(movieDefaults)).preferences.hideWatched,
+    undefined
   )
 })

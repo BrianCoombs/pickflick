@@ -159,23 +159,30 @@ export function extractTraktTmdbIds(
   })
 }
 
-// Trakt pages watchlists: 100 items by default, at most 250 per page, with the
-// page count in X-Pagination-Page-Count. Without paging, anything past the
-// first 100 was silently left out of the pool.
-const WATCHLIST_PAGE_SIZE = 250
-const MAX_WATCHLIST_PAGES = 20 // 5,000 titles is plenty for a 50-card pool
+// Trakt pages its lists (watchlist and watched history): 100 items by
+// default, at most 250 per page, with the page count in
+// X-Pagination-Page-Count. Without paging, anything past the first 100 was
+// silently left out.
+const PAGE_SIZE = 250
+const MAX_PAGES = 20 // 5,000 titles is plenty
 
-export async function getTraktWatchlistTmdbIds(
+async function getAllTmdbIds(
+  path: string,
+  query: Record<string, string>,
   accessToken: string,
-  mediaType: MediaType = "movie"
+  mediaType: MediaType
 ): Promise<number[]> {
-  const path = traktWatchlistPath(mediaType)
   const ids: number[] = []
-  for (let page = 1; page <= MAX_WATCHLIST_PAGES; page++) {
-    const res = await fetch(
-      `${API_URL}${path}?page=${page}&limit=${WATCHLIST_PAGE_SIZE}`,
-      { headers: traktHeaders(accessToken), cache: "no-store" }
-    )
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const params = new URLSearchParams({
+      ...query,
+      page: String(page),
+      limit: String(PAGE_SIZE)
+    })
+    const res = await fetch(`${API_URL}${path}?${params}`, {
+      headers: traktHeaders(accessToken),
+      cache: "no-store"
+    })
     if (!res.ok) {
       throw new TraktError(`Trakt ${path} failed: ${res.status}`, res.status)
     }
@@ -184,4 +191,34 @@ export async function getTraktWatchlistTmdbIds(
     if (!Number.isFinite(pageCount) || page >= pageCount) break
   }
   return Array.from(new Set(ids))
+}
+
+export async function getTraktWatchlistTmdbIds(
+  accessToken: string,
+  mediaType: MediaType = "movie"
+): Promise<number[]> {
+  return getAllTmdbIds(
+    traktWatchlistPath(mediaType),
+    {},
+    accessToken,
+    mediaType
+  )
+}
+
+// Everything the user has marked watched. Shows count once any episode is
+// watched (extended=noseasons leaves out the per-episode detail).
+export function traktWatchedPath(mediaType: MediaType): string {
+  return mediaType === "tv" ? "/sync/watched/shows" : "/sync/watched/movies"
+}
+
+export async function getTraktWatchedTmdbIds(
+  accessToken: string,
+  mediaType: MediaType = "movie"
+): Promise<number[]> {
+  return getAllTmdbIds(
+    traktWatchedPath(mediaType),
+    mediaType === "tv" ? { extended: "noseasons" } : {},
+    accessToken,
+    mediaType
+  )
 }

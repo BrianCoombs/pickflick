@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
-import { parseWantToWatch, pickSearchMatch } from "./site-parse"
+import { parseFavorites, parseWantToWatch, pickSearchMatch } from "./site-parse"
 
 const page = readFileSync(
   join(__dirname, "__fixtures__", "watch-desk-page.html"),
@@ -93,4 +93,31 @@ test("a leading The, A or An doesn't stop a match", () => {
 test("no exact title falls back to the top result only when the year agrees", () => {
   assert.equal(pickSearchMatch(results, "Spotlight on crime!", 2015), 1)
   assert.equal(pickSearchMatch([], "Spotlight", 2015), null)
+})
+
+// The page as of 2026-12: Want to Watch grouped under genre headings, and
+// All Time Favorites with a year line on each poster
+const favoritesPage = readFileSync(
+  join(__dirname, "__fixtures__", "watch-desk-page-favorites.html"),
+  "utf8"
+)
+
+test("reads every favorite with its year", () => {
+  const films = parseFavorites(favoritesPage)
+  assert.equal(films.length, 88)
+  assert.deepEqual(films[0], { title: "Hoppers", year: 2026 })
+  assert.ok(films.every(f => f.year !== null))
+  assert.ok(films.some(f => f.title === "Parasite" && f.year === 2019))
+})
+
+test("favorites and the want-to-watch shelf don't mix", () => {
+  const favorites = new Set(parseFavorites(favoritesPage).map(f => f.title))
+  const want = parseWantToWatch(favoritesPage)
+  assert.equal(want.length, 19)
+  assert.ok(want.every(f => !favorites.has(f.title)))
+  assert.deepEqual(want[1], { title: "Drishyam: The Conclusion", year: 2026 })
+})
+
+test("a page without favorites has none", () => {
+  assert.deepEqual(parseFavorites("<html><body></body></html>"), [])
 })

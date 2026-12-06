@@ -125,3 +125,32 @@ test("an unknown match mode reads as first mode", () => {
   assert.equal(valueOf(rows, "Ending"), "First tape everyone rents")
   assert.equal(valueOf(rows, "Pool"), "0 tapes")
 })
+
+test("watchlists narrowed by filters list them, and skipping seen shows", () => {
+  const rows = describeSessionSettings(
+    {
+      matchMode: "first",
+      mediaType: "movie",
+      preferences: {
+        mode: "watchlists",
+        sources: [{ userId: "sam", sourceType: "trakt" }],
+        filters: { genres: [35], maxYear: 1999, minRating: 0, providers: [] },
+        hideWatched: true
+      },
+      poolLength: 12
+    },
+    people
+  )
+  assert.deepEqual(rows, [
+    { label: "Ending", value: "First tape everyone rents" },
+    { label: "Showing", value: "Movies" },
+    { label: "Picking from", value: "From watchlists" },
+    { label: "Watchlists", value: "Sam's Trakt" },
+    { label: "Genres", value: "Comedy" },
+    { label: "Years", value: "Up to 1999" },
+    { label: "Rating", value: "Any" },
+    { label: "Streaming on", value: "Any" },
+    { label: "Already seen", value: "Skipped" },
+    { label: "Pool", value: "12 tapes" }
+  ])
+})

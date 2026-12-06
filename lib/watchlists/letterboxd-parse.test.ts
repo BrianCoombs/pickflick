@@ -4,9 +4,12 @@ import { join } from "node:path"
 import { test } from "node:test"
 import {
   filmLookup,
+  isFilmsPage,
   isWatchlistPage,
   normalizeLetterboxdUsername,
+  parseFilmsPageEntries,
   parseFilmTmdbId,
+  parseRssTmdbIds,
   parseWatchlistPageCount,
   parseWatchlistSlugs
 } from "./letterboxd-parse"
@@ -83,4 +86,39 @@ test("caches a film page's result only when Letterboxd answered normally", () =>
   })
   assert.deepEqual(filmLookup(503, ""), { cache: false, tmdbId: null })
   assert.deepEqual(filmLookup(404, ""), { cache: false, tmdbId: null })
+})
+
+test("reads each watched film's slug and display name", () => {
+  assert.deepEqual(parseFilmsPageEntries(fixture("films-page.html")), [
+    {
+      slug: "the-further-mis-adventures-of-cliff-booth",
+      name: "The Further Mis-Adventures of Cliff Booth (2026)"
+    },
+    { slug: "visionquest", name: "VisionQuest (2026)" },
+    { slug: "clayface", name: "Clayface (2026)" }
+  ])
+})
+
+test("decodes entities in display names", () => {
+  const html =
+    '<div class="react-component" data-item-slug="fast-furious" data-item-full-display-name="Fast &amp; Furious (2009)">'
+  assert.deepEqual(parseFilmsPageEntries(html), [
+    { slug: "fast-furious", name: "Fast & Furious (2009)" }
+  ])
+})
+
+test("recognises a films page", () => {
+  assert.equal(isFilmsPage(fixture("films-page.html")), true)
+  assert.equal(isFilmsPage(fixture("watchlist-page.html")), false)
+})
+
+test("reads movie ids from the RSS feed", () => {
+  assert.deepEqual(
+    parseRssTmdbIds(fixture("letterboxd-rss.xml")),
+    [1367, 1422041]
+  )
+  assert.deepEqual(
+    parseRssTmdbIds("<item><tmdb:tvId>1399</tmdb:tvId></item>"),
+    []
+  )
 })

@@ -12,7 +12,10 @@ import { inArray } from "drizzle-orm"
 import { lookupAll } from "./lookup"
 import {
   filmLookup,
+  isFilmsPage,
   isWatchlistPage,
+  parseFilmsPageEntries,
+  parseRssTmdbIds,
   parseWatchlistPageCount,
   parseWatchlistSlugs
 } from "./letterboxd-parse"
@@ -92,7 +95,7 @@ const isBlocked = (error: unknown) =>
 async function resolveTmdbIds(
   slugs: string[],
   deadline: number
-): Promise<{ ids: number[]; blocked: boolean }> {
+): Promise<{ ids: number[]; blocked: boolean; complete: boolean }> {
   const known = new Map<string, number | null>()
   if (slugs.length > 0) {
     const rows = await db
@@ -134,7 +137,8 @@ async function resolveTmdbIds(
     ids: slugs
       .map(slug => known.get(slug))
       .filter((id): id is number => typeof id === "number"),
-    blocked: stopped
+    blocked: stopped,
+    complete: slugs.every(slug => known.has(slug))
   }
 }
 
@@ -170,4 +174,43 @@ export async function getLetterboxdWatchlistTmdbIds(
     throw new LetterboxdError("Letterboxd blocked us", "blocked")
   }
   return ids
+}
+
+async function fetchFilmsPage(username: string) {
+  const { status, html } = await fetchPage(`/${username}/films/`)
+  if (status === 404 || !isFilmsPage(html)) {
+    throw new LetterboxdError(`No Letterboxd user ${username}`, "not_found")
+  }
+  return parseFilmsPageEntries(html)
+}
+
+async function fetchRssTmdbIds(username: string): Promise<number[]> {
+  try {
+    const { status, html } = await fetchPage(`/${username}/rss/`)
+    return status === 200 ? parseRssTmdbIds(html) : []
+  } catch {
+    return []
+  }
+}
+
+// The films the user watched most recently, as TMDb ids: the first films
+// page (72, by date added; each film's id comes from its page, cached in
+// letterboxd_films) and the RSS feed (about 50 diary entries, with ids).
+// Letterboxd's bot check blocks every other films page (/films/page/2/,
+// /films/diary/, ...), so older history can't be read; asking anyway would
+// risk the watchlist pages getting blocked too. `complete` is false when
+// some films weren't looked up before the deadline.
+export async function getLetterboxdWatchedIds(
+  username: string,
+  deadline: number
+): Promise<{ ids: number[]; complete: boolean }> {
+  const [entries, rssIds] = await Promise.all([
+    fetchFilmsPage(username),
+    fetchRssTmdbIds(username)
+  ])
+  const { ids, complete } = await resolveTmdbIds(
+    entries.map(e => e.slug),
+    deadline
+  )
+  return { ids: Array.from(new Set([...rssIds, ...ids])), complete }
 }

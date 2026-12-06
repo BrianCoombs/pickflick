@@ -22,6 +22,13 @@
       "when": 1795666079184,
       "tag": "0002_swipe_upgrades",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796587496758,
+      "tag": "0003_seen_it",
+      "breakpoints": true
     }
   ]
 }

@@ -8,6 +8,7 @@ import { getEnrichedTitle, getTitlePool } from "@/lib/api/movie-service"
 import { getAuthenticatedUser } from "@/lib/auth/server"
 import {
   normalizePreferences,
+  type FilterPreferences,
   type SessionPreferences
 } from "@/lib/sessions/preferences"
 import {
@@ -41,13 +42,16 @@ import {
   recordSwipe,
   settleSession
 } from "@/lib/sessions/settle-session"
+import { matchesFilters } from "@/lib/titles/filter"
+import { screenTitles } from "@/lib/titles/screen"
 import { allowedSourceTypes } from "@/lib/titles/sources"
-import { parseMediaType, type MediaType } from "@/lib/titles/title"
+import { parseMediaType, type MediaType, type Title } from "@/lib/titles/title"
 import { buildPoolFromWatchlists } from "@/lib/watchlists/build"
 import type { WatchlistSourceRef } from "@/lib/watchlists/combine"
 import { letterboxdEnabled } from "@/lib/watchlists/letterboxd"
 import { getRequestOrigin } from "@/lib/watchlists/origin"
 import { traktRedirectUri } from "@/lib/watchlists/redirect"
+import { getWatchedForSession } from "@/lib/watchlists/watched"
 import { ActionState } from "@/types/server-action-types"
 
 // Everything the host picks for a session: on the new-session page and in the
@@ -91,10 +95,19 @@ type PoolBuild =
       preferences: SessionPreferences
     }
 
-// Builds (or extends, with exclude) a pool from filters or watchlists. Only
-// members' watchlists of a kind the media type allows are used (no Letterboxd
-// when LETTERBOXD_ENABLED=false), and the preferences returned are the ones
-// to save.
+// Time for one pool build: watched imports, watchlists and title checks
+const POOL_TIME_BUDGET_MS = 25_000
+
+const loadTitle = (mediaType: MediaType) => (id: number) =>
+  getEnrichedTitle(mediaType, id)
+
+// Builds (or extends, with exclude) a pool from filters or watchlists.
+// Watchlist pools can be narrowed by filters too, checked title by title.
+// With hideWatched, anything a member has watched is left out; without it,
+// only what members with "Skip what I've seen" on have watched. Only
+// members' watchlists of a kind the media type allows are used (no
+// Letterboxd when LETTERBOXD_ENABLED=false), and the preferences returned
+// are the ones to save.
 async function buildPool({
   mediaType,
   preferences,
@@ -106,6 +119,16 @@ async function buildPool({
   memberIds: string[]
   exclude?: number[]
 }): Promise<PoolBuild> {
+  const deadline = Date.now() + POOL_TIME_BUDGET_MS
+  const redirectUri = traktRedirectUri(await getRequestOrigin())
+  const watched = await getWatchedForSession({
+    memberIds,
+    hideWatched: preferences.hideWatched === true,
+    mediaType,
+    redirectUri,
+    deadline
+  })
+
   if (preferences.mode === "watchlists") {
     const allowed = allowedSourceTypes(mediaType, {
       letterboxd: letterboxdEnabled()
@@ -116,17 +139,29 @@ async function buildPool({
     if (sources.length === 0) {
       return { error: "Pick at least one watchlist" }
     }
-    const origin = await getRequestOrigin()
-    const pool = await buildPoolFromWatchlists(
-      sources,
-      traktRedirectUri(origin),
-      { mediaType, exclude }
-    )
+    const { filters } = preferences
+    // Plain lists skip loading every title; filters need each one checked
+    const pool = await buildPoolFromWatchlists(sources, redirectUri, {
+      mediaType,
+      exclude: [...exclude, ...watched],
+      size: filters ? Infinity : BATCH_SIZE
+    })
+    let ids = pool.movieIds
+    if (filters) {
+      const picked = await screenTitles<Title>({
+        ids,
+        load: loadTitle(mediaType),
+        keep: title => matchesFilters(title, filters),
+        size: BATCH_SIZE,
+        deadline
+      })
+      ids = picked.ids
+    }
     return {
-      ids: pool.movieIds,
+      ids,
       failed: pool.failed,
-      exhausted: pool.movieIds.length === 0,
-      preferences: { mode: "watchlists", sources }
+      exhausted: ids.length === 0,
+      preferences: { ...preferences, sources }
     }
   }
 
@@ -134,18 +169,71 @@ async function buildPool({
     mediaType,
     prefs: preferences,
     size: BATCH_SIZE,
-    exclude
+    exclude: [...exclude, ...watched]
   })
   return { ids: pool.ids, failed: [], exhausted: pool.exhausted, preferences }
 }
 
 function emptyPoolMessage(build: Exclude<PoolBuild, { error: string }>) {
-  if (build.preferences.mode === "watchlists") {
-    return build.failed.length > 0
-      ? "Couldn't load any of those watchlists. Try again, or pick others."
+  const p = build.preferences
+  if (p.mode === "watchlists") {
+    if (build.failed.length > 0) {
+      return "Couldn't load any of those watchlists. Try again, or pick others."
+    }
+    if (p.filters) {
+      return "Nothing on those watchlists fits the filters. Try loosening them."
+    }
+    return p.hideWatched
+      ? "You've seen everything on those watchlists."
       : "Those watchlists are empty."
   }
   return "Nothing matches those filters. Try loosening them."
+}
+
+// Members who joined after the pool was dealt haven't had their history
+// checked. Take out what anyone has seen (with hideWatched on) or what
+// people with "Skip what I've seen" have seen, and top up.
+// Never blocks the start: on any error, or if nothing would be left, the
+// pool stays as it is (null).
+async function recheckWatched(session: {
+  mediaType: string | null
+  preferences: unknown
+  moviePool: unknown
+  userIds: string[]
+}): Promise<number[] | null> {
+  const mediaType = parseMediaType(session.mediaType)
+  const preferences = normalizePreferences(session.preferences, mediaType)
+  try {
+    const pool = parsePool(session.moviePool)
+    const deadline = Date.now() + POOL_TIME_BUDGET_MS
+    const redirectUri = traktRedirectUri(await getRequestOrigin())
+    const watched = await getWatchedForSession({
+      memberIds: session.userIds,
+      hideWatched: preferences.hideWatched === true,
+      mediaType,
+      redirectUri,
+      deadline
+    })
+    const seen = new Set(watched)
+    const kept = pool.filter(id => !seen.has(id))
+    const removed = pool.length - kept.length
+    if (removed === 0) return null
+
+    const more = await buildPool({
+      mediaType,
+      preferences,
+      memberIds: session.userIds,
+      exclude: pool
+    })
+    const next = [
+      ...kept,
+      ...("error" in more ? [] : more.ids.slice(0, removed))
+    ]
+    return next.length > 0 ? next : null
+  } catch (error) {
+    console.error("Error checking watched titles at start:", error)
+    return null
+  }
 }
 
 function parseSettings(settings: unknown) {
@@ -238,13 +326,27 @@ export async function startMovieSession(
       }
     }
 
+    // Skipping what people have seen covers those who joined the lobby too
+    const checkedPool =
+      session.status === "active" ? await recheckWatched(session) : null
+
     // Only the lobby can be dealt: never reopen a finished session or
-    // restart one that's already swiping
+    // restart one that's already swiping. A rechecked pool only replaces the
+    // one it was built from.
     const started = await db
       .update(movieSessions)
-      .set({ status: "started" })
+      .set({
+        status: "started",
+        ...(checkedPool && { moviePool: checkedPool })
+      })
       .where(
-        and(eq(movieSessions.id, sessionId), eq(movieSessions.status, "active"))
+        and(
+          eq(movieSessions.id, sessionId),
+          eq(movieSessions.status, "active"),
+          ...(checkedPool
+            ? [eq(movieSessions.poolVersion, session.poolVersion)]
+            : [])
+        )
       )
       .returning({ id: movieSessions.id })
 
@@ -254,7 +356,9 @@ export async function startMovieSession(
         message:
           session.status === "started"
             ? "This session has already started"
-            : "This session is no longer in the lobby"
+            : checkedPool
+              ? "The settings changed while starting. Try again."
+              : "This session is no longer in the lobby"
       }
     }
 

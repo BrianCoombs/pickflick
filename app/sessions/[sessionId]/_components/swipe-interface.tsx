@@ -12,6 +12,7 @@ import Link from "next/link"
 import { animate, motion, useMotionValue, useTransform } from "framer-motion"
 import { Trash2 } from "lucide-react"
 import { swipeMovie } from "@/actions/db/movies-actions"
+import { markSeenAndPass } from "@/actions/db/seen-actions"
 import type { WatchlistOption } from "@/actions/db/watchlist-actions"
 import { AgreedSoFar } from "@/components/store/agreed-so-far"
 import { BackOfTheBox } from "@/components/store/back-of-the-box"
@@ -46,7 +47,7 @@ import {
   type NextStep
 } from "@/lib/sessions/progress"
 import { swipeKeyDirection } from "@/lib/store/keys"
-import { swipeDecision } from "@/lib/store/swipe"
+import { swipeDecision, swipeUpDecision } from "@/lib/store/swipe"
 import { cardMetaLine, titlesForIds } from "@/lib/titles/card"
 import { mediaCopy } from "@/lib/titles/copy"
 import type { MediaType, Title } from "@/lib/titles/title"
@@ -55,7 +56,8 @@ import { SessionSettingsDialog } from "./session-settings-dialog"
 import { useSessionControls } from "./use-session-controls"
 import { WaitingCounter } from "./waiting-counter"
 
-type Direction = "left" | "right"
+// Up is "Seen it": saved to the person's Seen it list, and a pass here
+type Direction = "left" | "right" | "up"
 
 interface SwipeInterfaceProps {
   sessionId: string
@@ -188,9 +190,11 @@ function Swiper({
 
   // The card follows the finger; it leans and shows a stamp as it moves
   const x = useMotionValue(0)
+  const y = useMotionValue(0)
   const rotate = useTransform(x, [-240, 240], [-14, 14])
   const passOpacity = useTransform(x, [-110, -20], [1, 0])
   const rentOpacity = useTransform(x, [20, 110], [0, 1])
+  const seenOpacity = useTransform(y, [-110, -20], [1, 0])
 
   // Resume at the first title this person hasn't swiped. The page's
   // swipedIds can lag behind (a refresh that lands mid-swipe), so the card
@@ -213,9 +217,15 @@ function Swiper({
   const currentKey = current?.key
   useLayoutEffect(() => {
     x.set(0)
+    y.set(0)
     busyRef.current = false
     setBusy(false)
-  }, [currentKey, x])
+  }, [currentKey, x, y])
+
+  const springBack = () => {
+    animate(x, 0, { type: "spring", stiffness: 400, damping: 30 })
+    animate(y, 0, { type: "spring", stiffness: 400, damping: 30 })
+  }
 
   const swipe = async (direction: Direction) => {
     if (busyRef.current || !current) return
@@ -227,12 +237,20 @@ function Swiper({
     const swipedAt = resetVersion
 
     const width = cardRef.current?.offsetWidth ?? 320
-    await animate(x, direction === "right" ? width * 1.6 : -width * 1.6, {
-      duration: 0.25
-    })
+    const height = cardRef.current?.offsetHeight ?? 480
+    if (direction === "up") {
+      await animate(y, -height * 1.6, { duration: 0.25 })
+    } else {
+      await animate(x, direction === "right" ? width * 1.6 : -width * 1.6, {
+        duration: 0.25
+      })
+    }
 
     try {
-      const result = await swipeMovie(sessionId, id, direction)
+      const result =
+        direction === "up"
+          ? await markSeenAndPass(sessionId, id)
+          : await swipeMovie(sessionId, id, direction)
       if (!result.isSuccess) throw new Error(result.message)
       doneRef.current.add(id)
 
@@ -251,7 +269,7 @@ function Swiper({
         description: "That swipe didn't save. Try again.",
         variant: "destructive"
       })
-      animate(x, 0, { type: "spring", stiffness: 400, damping: 30 })
+      springBack()
       busyRef.current = false
       setBusy(false)
     }
@@ -388,19 +406,32 @@ function Swiper({
         <motion.div
           key={current.key}
           ref={cardRef}
-          drag={busy ? false : "x"}
+          drag={!busy}
           dragElastic={0.9}
           dragMomentum={false}
-          style={{ x, rotate, touchAction: "pan-y" }}
+          // Every direction swipes (up is Seen it), so the page never scrolls
+          // from the card
+          style={{ x, y, rotate, touchAction: "none" }}
           onDragEnd={(_, info) => {
             const width = cardRef.current?.offsetWidth ?? 320
-            const decision = swipeDecision(
-              info.offset.x,
-              info.velocity.x,
-              width
-            )
+            const height = cardRef.current?.offsetHeight ?? 480
+            if (
+              swipeUpDecision(
+                info.offset.x,
+                info.offset.y,
+                info.velocity.y,
+                height
+              )
+            ) {
+              swipe("up")
+              return
+            }
+            const decision =
+              Math.abs(info.offset.x) >= Math.abs(info.offset.y)
+                ? swipeDecision(info.offset.x, info.velocity.x, width)
+                : null
             if (decision) swipe(decision)
-            else animate(x, 0, { type: "spring", stiffness: 400, damping: 30 })
+            else springBack()
           }}
           initial={{ scale: 0.95, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
@@ -446,6 +477,12 @@ function Swiper({
           >
             RENT IT
           </motion.span>
+          <motion.span
+            style={{ opacity: seenOpacity }}
+            className="font-display bg-store-paper text-store-navy border-store-navy pointer-events-none absolute bottom-6 left-1/2 -translate-x-1/2 border-4 px-3 py-1 text-2xl"
+          >
+            SEEN IT
+          </motion.span>
         </motion.div>
       </div>
 
@@ -474,7 +511,7 @@ function Swiper({
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-3 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
+      <div className="grid grid-cols-[1fr_auto_1fr] gap-2 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
         <Button
           variant="secondary"
           size="lg"
@@ -482,6 +519,16 @@ function Swiper({
           disabled={busy}
         >
           Pass
+        </Button>
+        <Button
+          variant="outline"
+          size="lg"
+          onClick={() => swipe("up")}
+          disabled={busy}
+          aria-label="Seen it: add to your Seen it list and pass"
+          className="px-3"
+        >
+          Seen it
         </Button>
         <Button size="lg" onClick={() => swipe("right")} disabled={busy}>
           Rent it

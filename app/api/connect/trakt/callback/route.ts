@@ -3,6 +3,7 @@ import { getAuthenticatedUser } from "@/lib/auth/server"
 import { traktRedirectUri } from "@/lib/watchlists/redirect"
 import { upsertSource } from "@/lib/watchlists/sources"
 import { exchangeTraktCode, getTraktUsername } from "@/lib/watchlists/trakt"
+import { importWatchedAfterLinking } from "@/lib/watchlists/watched"
 
 export async function GET(request: NextRequest) {
   const settings = (params: Record<string, string>) => {
@@ -45,6 +46,11 @@ export async function GET(request: NextRequest) {
       username,
       ...tokens
     })
+    // Their watch history, once, for skipping what they've seen
+    importWatchedAfterLinking(
+      { userId: user.id, sourceType: "trakt", username },
+      redirectUri
+    )
     return settings({ linked: "trakt" })
   } catch (error) {
     console.error("Trakt link failed:", error)

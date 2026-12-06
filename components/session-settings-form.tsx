@@ -26,6 +26,7 @@ import {
   initialSourceKeys,
   sourceKey,
   switchMediaType,
+  switchPoolMode,
   toggleIn,
   toSettings,
   usableSources,
@@ -128,9 +129,7 @@ export function SessionSettingsForm({
     event.preventDefault()
     if (!canSubmit) return
     onSubmit(
-      watchlistMode
-        ? settings
-        : toSettings({ ...state, poolMode: "filters" as const })
+      watchlistMode ? settings : toSettings(switchPoolMode(state, "filters"))
     )
   }
 
@@ -213,7 +212,9 @@ export function SessionSettingsForm({
               <ToggleChip
                 key={mode}
                 pressed={state.poolMode === mode}
-                onPressedChange={() => update({ poolMode: mode })}
+                onPressedChange={() =>
+                  setState(prev => switchPoolMode(prev, mode))
+                }
               >
                 {mode === "filters" ? "Filters" : "Watchlists"}
               </ToggleChip>
@@ -222,147 +223,175 @@ export function SessionSettingsForm({
         </section>
       )}
 
-      {watchlistMode ? (
-        options === null ? (
+      {watchlistMode &&
+        (options === null ? (
           <p className="py-6 text-center text-sm text-neutral-600">
             Loading watchlists...
           </p>
         ) : (
-          <WatchlistPicker
-            options={options}
-            selected={new Set(state.sources)}
-            onToggle={key => update({ sources: toggleIn(state.sources, key) })}
-            mediaType={state.mediaType}
-          />
-        )
-      ) : (
-        <>
-          <section aria-labelledby={`${ids}-genres`} className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <SectionTitle id={`${ids}-genres`}>Genres</SectionTitle>
-              <button
-                type="button"
-                onClick={() => update({ genres: [] })}
-                aria-pressed={state.genres.length === 0}
-                className={cn(
-                  "min-h-11 px-1 text-sm underline underline-offset-4",
-                  state.genres.length === 0
-                    ? "text-store-navy font-semibold no-underline"
-                    : "text-store-red-ink"
-                )}
+          <>
+            <WatchlistPicker
+              options={options}
+              selected={new Set(state.sources)}
+              onToggle={key =>
+                update({ sources: toggleIn(state.sources, key) })
+              }
+              mediaType={state.mediaType}
+            />
+            <Hint>
+              The filters below narrow these lists. Leave them on Any to use
+              every {copy.singular}.
+            </Hint>
+          </>
+        ))}
+
+      <>
+        <section aria-labelledby={`${ids}-genres`} className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <SectionTitle id={`${ids}-genres`}>Genres</SectionTitle>
+            <button
+              type="button"
+              onClick={() => update({ genres: [] })}
+              aria-pressed={state.genres.length === 0}
+              className={cn(
+                "min-h-11 px-1 text-sm underline underline-offset-4",
+                state.genres.length === 0
+                  ? "text-store-navy font-semibold no-underline"
+                  : "text-store-red-ink"
+              )}
+            >
+              Any genre
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {genresFor(state.mediaType).map(genre => (
+              <ToggleChip
+                key={genre.id}
+                pressed={state.genres.includes(genre.id)}
+                onPressedChange={() =>
+                  update({ genres: toggleIn(state.genres, genre.id) })
+                }
               >
-                Any genre
-              </button>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {genresFor(state.mediaType).map(genre => (
-                <ToggleChip
-                  key={genre.id}
-                  pressed={state.genres.includes(genre.id)}
-                  onPressedChange={() =>
-                    update({ genres: toggleIn(state.genres, genre.id) })
-                  }
-                >
-                  {genre.name}
-                </ToggleChip>
-              ))}
-            </div>
-            <Hint>Pick a few. We&apos;ll mix them evenly.</Hint>
-          </section>
+                {genre.name}
+              </ToggleChip>
+            ))}
+          </div>
+          <Hint>
+            {state.poolMode === "watchlists"
+              ? "Any of these."
+              : "Pick a few. We'll mix them evenly."}
+          </Hint>
+        </section>
 
-          <section aria-labelledby={`${ids}-where`} className="space-y-2">
-            <SectionTitle id={`${ids}-where`}>Where to watch</SectionTitle>
-            <div className="flex flex-wrap gap-2">
-              {STREAMING_PROVIDERS.map(provider => (
-                <ToggleChip
-                  key={provider.key}
-                  pressed={state.providers.includes(provider.key)}
-                  onPressedChange={() =>
-                    update({
-                      providers: toggleIn(state.providers, provider.key)
-                    })
-                  }
-                  className="pl-2"
-                >
-                  <img
-                    src={providerLogoUrl(provider)}
-                    alt=""
-                    width={20}
-                    height={20}
-                    loading="lazy"
-                    className="size-5 shrink-0 rounded-sm"
-                  />
-                  {provider.name}
-                </ToggleChip>
-              ))}
-            </div>
-            <Hint>Subscription streaming in the US. Rent/buy not counted.</Hint>
-          </section>
-
-          <section aria-labelledby={`${ids}-rating`} className="space-y-2">
-            <SectionTitle id={`${ids}-rating`}>Rating</SectionTitle>
-            <div className="grid grid-cols-4 gap-2">
-              {RATING_STEPS.map(step => (
-                <ToggleChip
-                  key={step}
-                  pressed={state.minRating === step}
-                  onPressedChange={() => update({ minRating: step })}
-                  className="w-full px-1"
-                >
-                  {step === 0 ? "Any" : `${step}+`}
-                </ToggleChip>
-              ))}
-            </div>
-            <Hint>Lowest TMDb score to include.</Hint>
-          </section>
-
-          <section aria-labelledby={`${ids}-years`} className="space-y-3">
-            <SectionTitle id={`${ids}-years`}>{copy.yearLabel}</SectionTitle>
-            <Select value={yearPreset} onValueChange={handleYearPreset}>
-              <SelectTrigger aria-label="Year range preset">
-                <SelectValue placeholder="Custom range" />
-              </SelectTrigger>
-              <SelectContent>
-                {YEAR_RANGES.map(range => (
-                  <SelectItem key={range.label} value={range.label}>
-                    {range.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <Label htmlFor={`${ids}-min-year`} className="text-sm">
-                  From
-                </Label>
-                <Input
-                  id={`${ids}-min-year`}
-                  type="number"
-                  inputMode="numeric"
-                  min={1900}
-                  placeholder="Any"
-                  value={state.minYear}
-                  onChange={e => update({ minYear: e.target.value })}
+        <section aria-labelledby={`${ids}-where`} className="space-y-2">
+          <SectionTitle id={`${ids}-where`}>Where to watch</SectionTitle>
+          <div className="flex flex-wrap gap-2">
+            {STREAMING_PROVIDERS.map(provider => (
+              <ToggleChip
+                key={provider.key}
+                pressed={state.providers.includes(provider.key)}
+                onPressedChange={() =>
+                  update({
+                    providers: toggleIn(state.providers, provider.key)
+                  })
+                }
+                className="pl-2"
+              >
+                <img
+                  src={providerLogoUrl(provider)}
+                  alt=""
+                  width={20}
+                  height={20}
+                  loading="lazy"
+                  className="size-5 shrink-0 rounded-sm"
                 />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor={`${ids}-max-year`} className="text-sm">
-                  To
-                </Label>
-                <Input
-                  id={`${ids}-max-year`}
-                  type="number"
-                  inputMode="numeric"
-                  min={1900}
-                  placeholder="Any"
-                  value={state.maxYear}
-                  onChange={e => update({ maxYear: e.target.value })}
-                />
-              </div>
+                {provider.name}
+              </ToggleChip>
+            ))}
+          </div>
+          <Hint>Subscription streaming in the US. Rent/buy not counted.</Hint>
+        </section>
+
+        <section aria-labelledby={`${ids}-rating`} className="space-y-2">
+          <SectionTitle id={`${ids}-rating`}>Rating</SectionTitle>
+          <div className="grid grid-cols-4 gap-2">
+            {RATING_STEPS.map(step => (
+              <ToggleChip
+                key={step}
+                pressed={state.minRating === step}
+                onPressedChange={() => update({ minRating: step })}
+                className="w-full px-1"
+              >
+                {step === 0 ? "Any" : `${step}+`}
+              </ToggleChip>
+            ))}
+          </div>
+          <Hint>Lowest TMDb score to include.</Hint>
+        </section>
+
+        <section aria-labelledby={`${ids}-years`} className="space-y-3">
+          <SectionTitle id={`${ids}-years`}>{copy.yearLabel}</SectionTitle>
+          <Select value={yearPreset} onValueChange={handleYearPreset}>
+            <SelectTrigger aria-label="Year range preset">
+              <SelectValue placeholder="Custom range" />
+            </SelectTrigger>
+            <SelectContent>
+              {YEAR_RANGES.map(range => (
+                <SelectItem key={range.label} value={range.label}>
+                  {range.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <Label htmlFor={`${ids}-min-year`} className="text-sm">
+                From
+              </Label>
+              <Input
+                id={`${ids}-min-year`}
+                type="number"
+                inputMode="numeric"
+                min={1900}
+                placeholder="Any"
+                value={state.minYear}
+                onChange={e => update({ minYear: e.target.value })}
+              />
             </div>
-          </section>
-        </>
-      )}
+            <div className="space-y-1">
+              <Label htmlFor={`${ids}-max-year`} className="text-sm">
+                To
+              </Label>
+              <Input
+                id={`${ids}-max-year`}
+                type="number"
+                inputMode="numeric"
+                min={1900}
+                placeholder="Any"
+                value={state.maxYear}
+                onChange={e => update({ maxYear: e.target.value })}
+              />
+            </div>
+          </div>
+        </section>
+      </>
+
+      <section aria-labelledby={`${ids}-seen`} className="space-y-2">
+        <SectionTitle id={`${ids}-seen`}>Seen it already?</SectionTitle>
+        <ToggleChip
+          pressed={state.hideWatched}
+          onPressedChange={() => update({ hideWatched: !state.hideWatched })}
+          className="w-full"
+        >
+          Skip what we&apos;ve seen
+        </ToggleChip>
+        <Hint>
+          {state.mediaType === "tv"
+            ? "Leaves out shows anyone in the session has started, from their Trakt history."
+            : "Leaves out films anyone in the session has watched, from their Trakt history, Letterboxd films and the Watch desk favorites."}{" "}
+          Everyone in the session when it starts is checked.
+        </Hint>
+      </section>
 
       <div className="bg-store-paper border-store-navy sticky bottom-0 z-10 -mx-5 border-t-2 px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 sm:-mx-6 sm:px-6 sm:pb-6">
         {watchlistMode && options !== null && noSources && (

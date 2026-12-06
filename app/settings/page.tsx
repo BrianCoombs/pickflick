@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation"
 import { getAuthenticatedUser } from "@/lib/auth/server"
+import { getMySeen } from "@/actions/db/seen-actions"
 import { getMyWatchlistSources } from "@/actions/db/watchlist-actions"
+import { SeenIt } from "./_components/seen-it"
 import { WatchlistSources } from "./_components/watchlist-sources"
 
 const MESSAGES: Record<string, string> = {
@@ -22,7 +24,10 @@ export default async function SettingsPage({
   if (!user) redirect("/login")
 
   const { linked, error } = await searchParams
-  const result = await getMyWatchlistSources()
+  const [result, seenResult] = await Promise.all([
+    getMyWatchlistSources(),
+    getMySeen()
+  ])
   const { sources, letterboxdEnabled } = result.isSuccess
     ? result.data
     : { sources: [], letterboxdEnabled: false }
@@ -61,6 +66,8 @@ export default async function SettingsPage({
               : undefined
         }
       />
+
+      {seenResult.isSuccess && <SeenIt seen={seenResult.data} />}
     </div>
   )
 }
