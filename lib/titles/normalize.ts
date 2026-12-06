@@ -38,12 +38,7 @@ export interface RawCredits {
   cast?: Maybe<readonly { name?: Maybe<string>; order?: Maybe<number> }[]>
 }
 
-interface RawIds {
-  imdb_id?: Maybe<string>
-  external_ids?: Maybe<{ imdb_id?: Maybe<string> }>
-}
-
-interface RawDetails extends RawIds {
+interface RawDetails {
   id: number
   overview?: Maybe<string>
   poster_path?: Maybe<string>
@@ -150,12 +145,6 @@ export function castFrom(credits: Maybe<RawCredits>): string[] {
     .map(c => c.name)
 }
 
-// "tt0133093". TV only has it in external_ids; movies have both
-export function imdbIdFrom(d: RawIds): string | null {
-  const id = text(d.external_ids?.imdb_id) ?? text(d.imdb_id)
-  return id && /^tt\d+$/.test(id) ? id : null
-}
-
 function shared(mediaType: MediaType, d: RawDetails, region: string) {
   return {
     mediaType,
@@ -170,10 +159,7 @@ function shared(mediaType: MediaType, d: RawDetails, region: string) {
     tagline: text(d.tagline),
     trailerUrl: trailerFrom(d.videos),
     providers: providersFrom(d["watch/providers"], region),
-    cast: castFrom(d.credits),
-    imdbId: imdbIdFrom(d),
-    // Filled in by lib/api/movie-service from OMDb, cached separately
-    rtScore: null
+    cast: castFrom(d.credits)
   }
 }
 

@@ -4,7 +4,6 @@ import { join } from "node:path"
 import { test } from "node:test"
 import {
   castFrom,
-  imdbIdFrom,
   movieToTitle,
   providersFrom,
   trailerFrom,
@@ -205,7 +204,7 @@ test("trailerFrom has none without a YouTube trailer", () => {
   assert.equal(trailerFrom(null), null)
 })
 
-// Cast and IMDb id (credits and external_ids are appended to the request)
+// Cast (credits are appended to the request)
 
 test("cast is the first five names in billing order", () => {
   const cast = castFrom({
@@ -228,25 +227,11 @@ test("no credits means no cast", () => {
   assert.deepEqual(castFrom({ cast: null }), [])
 })
 
-test("the IMDb id comes from external_ids, or the movie's own imdb_id", () => {
-  assert.equal(
-    imdbIdFrom({ external_ids: { imdb_id: "tt0133093" } }),
-    "tt0133093"
-  )
-  assert.equal(imdbIdFrom({ imdb_id: "tt0133093" }), "tt0133093")
-  assert.equal(imdbIdFrom({ imdb_id: "" }), null)
-  assert.equal(imdbIdFrom({ external_ids: { imdb_id: "nope" } }), null)
-  assert.equal(imdbIdFrom({}), null)
-})
-
-test("titles carry cast and IMDb id, and start without a Rotten Tomatoes score", () => {
+test("titles carry their cast", () => {
   const title = movieToTitle({
     id: 603,
     title: "The Matrix",
-    imdb_id: "tt0133093",
     credits: { cast: [{ name: "Keanu Reeves", order: 0 }] }
   })
   assert.deepEqual(title.cast, ["Keanu Reeves"])
-  assert.equal(title.imdbId, "tt0133093")
-  assert.equal(title.rtScore, null)
 })

@@ -27,8 +27,6 @@ export interface Title {
   trailerUrl: string | null // first YouTube "Trailer" in appended videos
   providers: TitleProvider[] // US subscription streaming, by display_priority
   cast: string[] // top-billed, at most 5, from appended credits
-  imdbId: string | null // from appended external_ids; OMDb looks up by it
-  rtScore: number | null // Rotten Tomatoes %, from OMDb; null when unknown
 }
 
 // Server actions take whatever the client sends; anything unknown is a movie

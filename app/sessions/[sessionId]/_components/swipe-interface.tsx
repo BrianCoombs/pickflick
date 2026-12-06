@@ -429,23 +429,9 @@ function Swiper({
               BOX SET
             </Sticker>
           )}
-          {/* Top right: TMDB rating, with Rotten Tomatoes under it when known */}
-          <div className="absolute -right-2 -top-2 flex flex-col items-end gap-1">
-            <Sticker
-              className="rotate-6 text-sm"
-              aria-label={`TMDB rating ${current.rating.toFixed(1)} out of 10`}
-            >
-              ★ {current.rating.toFixed(1)}
-            </Sticker>
-            {current.rtScore != null && (
-              <Sticker
-                className="bg-store-paper -rotate-3 text-sm"
-                aria-label={`Rotten Tomatoes ${current.rtScore}%`}
-              >
-                🍅 {current.rtScore}%
-              </Sticker>
-            )}
-          </div>
+          <Sticker className="absolute -right-2 -top-2 rotate-6 text-sm">
+            ★ {current.rating.toFixed(1)}
+          </Sticker>
 
           {/* Stamps that fade in while dragging */}
           <motion.span

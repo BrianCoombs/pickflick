@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto"
 import { pickSearchMatch } from "@/lib/watchlists/site-parse"
-import { fetchRtScore, rtCacheKey } from "./omdb"
 import { TMDbAPI } from "./tmdb"
 import { buildBalancedPool } from "./balanced-pool"
 import { buildDiscoverParams } from "./discover-params"
@@ -14,9 +13,9 @@ import type { MediaType, Title } from "@/lib/titles/title"
 import { eq } from "drizzle-orm"
 
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000
-// Rotten Tomatoes scores barely move, and OMDb's free key allows 1,000 calls
-// a day, so they're kept far longer than the TMDb details
-const RT_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000
+// Title-to-id matches for Anwesh's site barely change, so they're kept far
+// longer than the TMDb details
+const MATCH_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000
 // The retry for short pools drops the vote floor to this
 const MIN_VOTE_FLOOR = 50
 
@@ -68,7 +67,6 @@ export async function getEnrichedTitle(
   if (cached && cached.key === key && Array.isArray(cached.cast)) return cached
 
   const title = await new TMDbAPI().getTitle(mediaType, id)
-  title.rtScore = await getRtScore(title.imdbId)
   await writeCache(key, title)
   return title
 }
@@ -84,7 +82,7 @@ export async function findMovieId(
     .update(`${title.toLowerCase()}|${year ?? ""}`)
     .digest("hex")
   const key = `find:${hash.slice(0, 40)}`
-  const cached = await readCache<{ id: number | null }>(key, RT_CACHE_TTL_MS)
+  const cached = await readCache<{ id: number | null }>(key, MATCH_CACHE_TTL_MS)
   if (cached) return cached.id
 
   const tmdb = new TMDbAPI()
@@ -98,20 +96,6 @@ export async function findMovieId(
   }
   await writeCache(key, { id })
   return id
-}
-
-// One OMDb call per title for everyone, cached under "rt:tt0133093" for 30
-// days, "no score" included. Failures (no key, the daily limit, a timeout)
-// aren't cached, so the next refresh tries again.
-async function getRtScore(imdbId: string | null): Promise<number | null> {
-  if (!imdbId) return null
-  const key = rtCacheKey(imdbId)
-  const cached = await readCache<{ score: number | null }>(key, RT_CACHE_TTL_MS)
-  if (cached) return cached.score
-  const lookup = await fetchRtScore(imdbId)
-  if (!lookup.ok) return null
-  await writeCache(key, { score: lookup.score })
-  return lookup.score
 }
 
 export interface TitlePoolOptions {

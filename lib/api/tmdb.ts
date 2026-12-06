@@ -76,9 +76,7 @@ const TitleDetailsSchema = z.object({
   status: lenient(z.string()),
   videos: lenient(VideosSchema),
   "watch/providers": lenient(WatchProvidersSchema),
-  credits: lenient(CreditsSchema),
-  imdb_id: lenient(z.string()),
-  external_ids: lenient(z.object({ imdb_id: lenient(z.string()) }))
+  credits: lenient(CreditsSchema)
 })
 
 export const MovieTitleDetailsSchema = TitleDetailsSchema.extend({
@@ -158,11 +156,11 @@ export class TMDbAPI {
     return response.json()
   }
 
-  // One title, movie or TV, with trailer, streaming providers, cast and
-  // IMDb id in the same call. Ids are per media type: /movie/42009 isn't /tv/42009
+  // One title, movie or TV, with trailer, streaming providers and cast in
+  // the same call. Ids are per media type: /movie/42009 isn't /tv/42009
   async getTitle(mediaType: MediaType, id: number): Promise<Title> {
     const data = await this.fetch<unknown>(`/${mediaType}/${id}`, {
-      append_to_response: "videos,watch/providers,credits,external_ids"
+      append_to_response: "videos,watch/providers,credits"
     })
     return mediaType === "tv"
       ? tvToTitle(TvDetailsSchema.parse(data))

@@ -11,7 +11,7 @@ Nothing merges to `main` or touches the production database without Brian's go-a
 2. **Add movies after you've agreed, with new rules if you want.** "Add 50 more" also shows once a match is in, so the squad can keep swiping. It can also change the filters or watchlists for the new batch, so there's no need to start over.
 3. **Anwesh's site as a watchlist.** The "Want to Watch" shelf on `blegarchives.anweshbasu.chatgpt.site/movies-tv` becomes a watchlist source that only Anwesh's account has.
 4. **Actors on the back of the box.** The top-billed cast is listed in the back-of-the-box sheet.
-5. **Rotten Tomatoes next to TMDB.** The card's top-right corner shows the RT score beside the TMDB star rating.
+5. ~~**Rotten Tomatoes next to TMDB.**~~ Cut for now (see Decisions).
 6. (Merged into 2: "restart with the same squad and new criteria" is "add more with new rules", not a new session.)
 7. **Details from "Agreed so far".** Tapping a title in the list opens its back of the box.
 
@@ -37,12 +37,10 @@ Nothing merges to `main` or touches the production database without Brian's go-a
 - **Cast** (item 4)
   - TMDb requests add `credits` to `append_to_response`. `Title` gets `cast: string[]`, the first 5 names in billing order.
   - The sheet shows a "Starring" line under the tagline. Titles cached before this change have no cast, so they show no line until they're fetched again.
-- **Rotten Tomatoes** (item 5)
-  - The score comes from OMDb, which needs an IMDb id, so TMDb also sends `external_ids`. `Title` gets `rtScore: number | null`.
-  - Fetched once per title for everyone, not per user or per session. Titles are already shared across all users and sessions in `cached_movies`. The RT score gets its own cache row (`rt:tt0133093`) that's kept for 30 days, so the 24-hour TMDb refresh (needed for streaming providers) doesn't call OMDb again. "No RT score" is cached too, so it isn't retried.
-  - OMDb's free plan allows 1,000 calls a day. A brand-new 50-title pool costs at most 50 calls, and a title anyone has already seen costs none. If OMDb fails or the limit is hit, the card shows no tomato.
-  - The card's top-right corner shows `★ 7.8` and `🍅 91%`. No score means no tomato.
-  - This needs `OMDB_API_KEY`, which isn't set in `.env.local` yet.
+- **Rotten Tomatoes** (item 5): cut for now (Brian, 2026-12-05)
+  - It was built on OMDb, but a real key showed OMDb no longer returns RT scores. Fandango had them removed in 2017, so every title came back "N/A" (only IMDb and Metacritic remain).
+  - Fandango's official RT API isn't open to hobby apps, and reading RT's pages breaks their terms. MDBList (free key, includes RT) is the likeliest way back if it's wanted later.
+  - The badge, the OMDb lookup, and the `imdbId` and `rtScore` fields were removed. The card shows the TMDB rating only, as before.
 - **Details from the list** (item 7)
   - Rows in `AgreedSoFar` become buttons that open `BackOfTheBox` for that title. `BackOfTheBox` moves out of `swipe-interface.tsx` into `components/store/` so both places can use it.
 
@@ -51,7 +49,7 @@ Nothing merges to `main` or touches the production database without Brian's go-a
 - [x] 1. Join links: `?code=` auto-join, Copy and Share send the link, `next` kept through login and signup
 - [x] 2. More after a match: `canAddMore` test and change, reopen a completed session on add, show the button after a match, optional new filters or watchlists on `addMoreMovies` (saved to the session, no reset)
 - [x] 3. Cast: `credits` in TMDb requests, `cast` in `normalize` (fixtures and test), "Starring" line in the sheet
-- [x] 4. Rotten Tomatoes: `external_ids`, OMDb lookup with cache, `rtScore` on `Title`, top-right badge
+- [x] 4. ~~Rotten Tomatoes~~: built, then cut (OMDb has no RT scores)
 - [x] 5. Details from the list: move `BackOfTheBox`, rows open it
 - [x] 6. Anwesh's site: parser and test, TMDb matching with cache, `site` source gated to `ANWESH_USER_ID`, settings row
 - [x] 7. `npm run types`, `npm run lint`, `npm run test:unit`, then check every screen at phone size in the dev server
@@ -59,7 +57,7 @@ Nothing merges to `main` or touches the production database without Brian's go-a
 
 ## Review
 
-All seven requests are on `feat/flick-requests` in five commits, one per feature. `next build` and lint pass, and 298 unit tests pass.
+All requests but Rotten Tomatoes (cut) are on `feat/flick-requests`, one commit per feature. `next build` and lint pass, and 298 unit tests pass.
 
 **Checked in the app** at phone size (390px) in Chrome, signed in as Brian, against a throwaway Neon branch of production (deleted afterwards). Cassidy's side was simulated in SQL.
 
@@ -68,12 +66,10 @@ All seven requests are on `feat/flick-requests` in five commits, one per feature
 - **Swipe them all.** No add buttons while Cassidy was still swiping. Once she finished, the results page had "Keep swiping?", and "Add 50 more" reopened it at 53 titles.
 - **Agreed so far.** Tapping The Matrix in the list opened its back of the box.
 - **Cast.** "Starring" shows the top five names on the back of the box.
-- **Rotten Tomatoes.** `★ 8.0` and `🍅 93%` sit top right. The scores were seeded into the branch's cache, since `OMDB_API_KEY` isn't set anywhere yet. With no key, cards show no tomato.
 - **Anwesh's site.** Run as a script on the branch: Anwesh's sources are Letterboxd and the site, and the site builds a 19-film pool (about 0.2 s once cached). Brian has no site source, and a pool asking for his fails as "not linked". Brian's settings page shows no Watch desk row.
 
 ### Not done or not verified
 
 - Anwesh's own screens (settings row, the "Watch desk" choice in the picker) weren't seen, since only his account has them.
-- RT scores from OMDb itself weren't fetched: there's no key yet. Get a free one at omdbapi.com and add `OMDB_API_KEY` to Vercel (production and preview). No database migration is needed.
 - No real two-phone session: the second member was simulated in the database.
 - Nothing is merged to `main` or pushed.
