@@ -29,11 +29,11 @@ Nothing merges to `main` or touches the production database without Brian's go-a
   - Nothing resets: earlier swipes and matches stay. This is unlike changing settings mid-swipe today, which resets everyone.
   - Any member can add with new rules, the same as "Add 50 more" today. One press counts and the 500 cap still applies.
 - **Anwesh's list** (item 3)
-  - New source type `site`. It's only offered to the account set in `ANWESH_USER_ID` (Anwesh Basu's PickFlick account already exists).
+  - New source type `site`. It's only offered to Anwesh Basu's PickFlick account, whose id is set in `lib/watchlists/site-config.ts`.
   - It reads the page's "Want to Watch" section: the title and year come from each `<h4>`, or the year comes from the poster file name when the heading has none. That's about 21 titles today.
   - Each title is matched to TMDb by searching the title and year, and the results are cached like Letterboxd's are. Titles with no confident match are skipped.
   - The parsing is pure, with a unit test against a saved copy of the page.
-  - It joins the same pool logic as Trakt and Letterboxd, and it can be turned off with `ANWESH_SITE_ENABLED=false`.
+  - It joins the same pool logic as Trakt and Letterboxd, and it can be turned off with `SITE_WATCHLIST_ENABLED=false`.
 - **Cast** (item 4)
   - TMDb requests add `credits` to `append_to_response`. `Title` gets `cast: string[]`, the first 5 names in billing order.
   - The sheet shows a "Starring" line under the tagline. Titles cached before this change have no cast, so they show no line until they're fetched again.
@@ -48,15 +48,32 @@ Nothing merges to `main` or touches the production database without Brian's go-a
 
 ## Todo
 
-- [ ] 1. Join links: `?code=` auto-join, Copy and Share send the link, `next` kept through login and signup
-- [ ] 2. More after a match: `canAddMore` test and change, reopen a completed session on add, show the button after a match, optional new filters or watchlists on `addMoreMovies` (saved to the session, no reset)
-- [ ] 3. Cast: `credits` in TMDb requests, `cast` in `normalize` (fixtures and test), "Starring" line in the sheet
-- [ ] 4. Rotten Tomatoes: `external_ids`, OMDb lookup with cache, `rtScore` on `Title`, top-right badge
-- [ ] 5. Details from the list: move `BackOfTheBox`, rows open it
-- [ ] 6. Anwesh's site: parser and test, TMDb matching with cache, `site` source gated to `ANWESH_USER_ID`, settings row
-- [ ] 7. `npm run types`, `npm run lint`, `npm run test:unit`, then check every screen at phone size in the dev server
-- [ ] 8. Review section below
+- [x] 1. Join links: `?code=` auto-join, Copy and Share send the link, `next` kept through login and signup
+- [x] 2. More after a match: `canAddMore` test and change, reopen a completed session on add, show the button after a match, optional new filters or watchlists on `addMoreMovies` (saved to the session, no reset)
+- [x] 3. Cast: `credits` in TMDb requests, `cast` in `normalize` (fixtures and test), "Starring" line in the sheet
+- [x] 4. Rotten Tomatoes: `external_ids`, OMDb lookup with cache, `rtScore` on `Title`, top-right badge
+- [x] 5. Details from the list: move `BackOfTheBox`, rows open it
+- [x] 6. Anwesh's site: parser and test, TMDb matching with cache, `site` source gated to `ANWESH_USER_ID`, settings row
+- [x] 7. `npm run types`, `npm run lint`, `npm run test:unit`, then check every screen at phone size in the dev server
+- [x] 8. Review section below
 
 ## Review
 
-(Filled in when the work is done.)
+All seven requests are on `feat/flick-requests` in five commits, one per feature. `next build` and lint pass, and 298 unit tests pass.
+
+**Checked in the app** at phone size (390px) in Chrome, signed in as Brian, against a throwaway Neon branch of production (deleted afterwards). Cassidy's side was simulated in SQL.
+
+- **Join links.** Signed out, an invite link goes to `/login?next=…`, and the Sign up link keeps it. Signed in, opening Cassidy's invite link joined her session and landed in the lobby. "Copy invite link" shows "Link copied".
+- **First tape everyone rents.** A match on The Matrix showed "Keep swiping?" with both buttons. "New rules for the next 50" showed only the filters and watchlists. With Comedy picked, the session reopened at 100 titles, all 50 new ones comedies, with the rules saved and The Matrix still in the history. A second match (Ebenezer) then completed it again, and both are in the history.
+- **Swipe them all.** No add buttons while Cassidy was still swiping. Once she finished, the results page had "Keep swiping?", and "Add 50 more" reopened it at 53 titles.
+- **Agreed so far.** Tapping The Matrix in the list opened its back of the box.
+- **Cast.** "Starring" shows the top five names on the back of the box.
+- **Rotten Tomatoes.** `★ 8.0` and `🍅 93%` sit top right. The scores were seeded into the branch's cache, since `OMDB_API_KEY` isn't set anywhere yet. With no key, cards show no tomato.
+- **Anwesh's site.** Run as a script on the branch: Anwesh's sources are Letterboxd and the site, and the site builds a 19-film pool (about 0.2 s once cached). Brian has no site source, and a pool asking for his fails as "not linked". Brian's settings page shows no Watch desk row.
+
+### Not done or not verified
+
+- Anwesh's own screens (settings row, the "Watch desk" choice in the picker) weren't seen, since only his account has them.
+- RT scores from OMDb itself weren't fetched: there's no key yet. Get a free one at omdbapi.com and add `OMDB_API_KEY` to Vercel (production and preview). No database migration is needed.
+- No real two-phone session: the second member was simulated in the database.
+- Nothing is merged to `main` or pushed.
